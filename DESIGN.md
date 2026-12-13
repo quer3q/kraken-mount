@@ -48,6 +48,9 @@ ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo
   the install-only row, its reason in `error`. Files, mounts and flow: see Flow, Paths and Register. Name and version from `param.sfo`; the package also stays in `packages`
   (the Install tab). A patch for a fake-installed title is not supported (refused on the Install tab as for a PS5 patch: the title is not installed); DLC goes
   to the console installer. Console-tested on FW 13.60 with one game, its base package and a merged base + update package: registered, launched, trophies registered. DLC and patch on a fake install, removal, a moved package and other drives are untested.
+  The content_uri (`app.json`, `d0.pdb`) is the package's path when it begins with a prefix the launch check accepts (`/mnt/usb`, `/mnt/disc/`, `/user/`,
+  `/host`, `/mnt/ext0/ps5`; `/data` is named `/user/data`), else the mount point `/user/app/<TID>/app.pkg` (`ps4fake::accepted_content_uri`): from the
+  M.2 drive (`/mnt/ext1`) its own path failed at launch with an empty content_uri (0x80b2150f), the mount point launched (FW 12.00, one game).
 - Any drive. The cache is always on the internal SSD.
 - **Installed**: a game installed on the console (`/user/app/<TID>` or `/mnt/ext{0,1}/user/app/<TID>`, see
   Installed games). Never registered by Kraken Mount; it keeps a fakelib-only cache for the launch overlay. With

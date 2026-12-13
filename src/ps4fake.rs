@@ -115,6 +115,13 @@ fn system_path(p: &Path) -> PathBuf {
     p.strip_prefix("/data").map_or_else(|_| p.to_path_buf(), |rest| Path::new("/user/data").join(rest))
 }
 
+/// The content_uri prefixes the system's launch check accepts for a PS4 package (SceShellCore 12.00 compares the
+/// prefix): /mnt/usb, /mnt/disc/, /user/, /host and /mnt/ext0/ps5. A package path outside them -- the M.2 drive is
+/// /mnt/ext1 -- fails at launch with an empty content_uri (0x80b2150f).
+fn accepted_content_uri(p: &str) -> bool {
+    ["/mnt/usb", "/mnt/disc/", "/user/", "/host", "/mnt/ext0/ps5"].iter().any(|pre| p.starts_with(pre))
+}
+
 /// 0777 as ps4mount (the umask applies).
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -145,7 +152,14 @@ pub fn place(src: &Source) -> io::Result<()> {
 fn place_in(root: &Path, pkg_path: &Path, tid: &str) -> io::Result<()> {
     let at = |abs: &str| root.join(abs.trim_start_matches('/'));
     let target = system_path(pkg_path);
-    let url = target.to_str().ok_or_else(|| bad("the package path is not UTF-8"))?;
+    let target_str = target.to_str().ok_or_else(|| bad("the package path is not UTF-8"))?;
+    // app.json and the PlayGo database carry the content_uri. When the package's own path is not an accepted
+    // prefix (accepted_content_uri: the M.2 drive), they name the mount point /user/app/<TID>/app.pkg instead:
+    // the nullfs of the hold dir puts the app.pkg link there, where a real install's package sits. The link keeps
+    // the real path, so the PFS is still mounted from the drive. Console-tested on FW 12.00 (CUSA00775 from
+    // /mnt/ext1/homebrew).
+    let mounted_pkg = format!("{APP}/{tid}/app.pkg");
+    let url: &str = if accepted_content_uri(target_str) { target_str } else { &mounted_pkg };
     let Parts { info: Info { pkg, app_ver, .. }, sfo, license, playgo, nptitle, npbind } = read(pkg_path, fs::metadata(pkg_path)?.len())?;
     if pkg.title_id() != tid {
         return Err(bad(format!("the package is {}", pkg.title_id())));
