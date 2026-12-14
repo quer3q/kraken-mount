@@ -418,7 +418,7 @@ staged for the pass's single `register::install_all` (at most 5 new titles per p
 `RETRY_FAILED` or Rebuild). A fake install whose `.pkg` is gone (`ps4fake::owned`, the hold link dangles) while a folder or image of the title is the
 library source now: `ps4fake::remove` first, the next pass registers that source. A changed package while registered: `ps4fake::remove`, placed again next pass; an unreadable one (`pkg_id` fails) is not a changed one. Auto-remove of a missing source calls `ps4fake::remove` for stamp kind `ps4pkg`.
 Launch: the title is in `titles`, so the watcher tracks its sandbox as running; nothing is mounted in it (as an installed game). The system mounts the PFS at launch (ps4mount's claim: kstuff's fake-PKG support).
-Rest mode releases the mounts of packages on an ejectable drive (see Shutdown) and keeps the others; the scan mounts them again after wake. Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode and a drive unplug with these mounts are untested on a console.
+Rest mode releases the mounts of packages on an ejectable drive (see Shutdown) and keeps the others; the scan mounts them again after wake. Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode is console-tested on FW 12.00 with one game running from a package on `/mnt/usb0` (killed, released, mounted again after wake, launched again); a drive unplug with these mounts is untested.
 A moved game (`Fresh::Moved`, not forced): a folder's `/system_ex/app/<TID>` stack is redone on the
 new folder first (`register::remount`, backport unionfs included, never MNT_FORCE), then
 `cache::relink`; logged with the title id and both paths, toast `i18n::moved`; then the usual
