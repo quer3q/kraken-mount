@@ -102,7 +102,8 @@ pub fn prepare_sleep(timeout: std::time::Duration) -> Vec<String> {
         None => {
             let table = crate::web::mount_table().unwrap_or_default();
             let images = crate::image::mounts();
-            let mut v: Vec<String> = table.iter().filter_map(|(on, ..)| on.strip_prefix("/system_ex/app/"))
+            let mut v: Vec<String> = table.iter()
+                .filter_map(|(on, ..)| on.strip_prefix("/system_ex/app/").or_else(|| on.strip_prefix("/user/app/")))
                 .filter(|t| crate::storage::usb_backed(t, &table, &images) && find_title_pid(t).is_some())
                 .map(str::to_string).collect();
             v.sort();

@@ -127,6 +127,8 @@ pub fn usb_backed(tid: &str, table: &[(String, String, u64)], images: &[(std::pa
     // A pkg game's stack is its /data cache; ng reads the .pkg itself from its source.
     table.iter().any(|(on, from, _)| *on == app && on_ejectable(Path::new(from), images))
         || crate::cache::pkg_source(tid).is_some_and(|p| on_ejectable(Path::new(&p), images))
+        // A PS4 fake install: /user/app/<TID> reads the package its hold link points at (rest mode stops such a game too).
+        || crate::ps4fake::mounted(tid) && crate::ps4fake::package(tid).is_some_and(|p| on_ejectable(&p, images))
 }
 
 /// Whether a drive is mounted at `mount` itself (an unplugged /mnt/usbN is a plain folder on the system disk).

@@ -317,6 +317,12 @@ pub fn mounted(tid: &str) -> bool {
     paths(tid).is_ok_and(|(hold, dst)| top(&dst).ok().flatten().is_some_and(|m| ours(&m, &hold)))
 }
 
+/// The package a fake install of ours reads (its hold link, the system's path); None when the title has none.
+pub fn package(tid: &str) -> Option<PathBuf> {
+    let (hold, _) = paths(tid).ok()?;
+    fs::read_link(format!("{hold}/app.pkg")).ok()
+}
+
 /// The title's content id: of the package its hold link points at (`eligible`, memoized). None when that package
 /// cannot be read (drive gone): never guessed from another package of the same title.
 fn content_id(tid: &str) -> Option<String> {

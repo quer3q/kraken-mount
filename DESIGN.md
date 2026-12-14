@@ -873,8 +873,9 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
   no pass), `launch::log_rest_mode(true)`, `launch::prepare_sleep(5 s)` (SMP `GAME_SLEEP_EXIT_TIMEOUT_US`; titles
   left are logged), `files::cancel()` and up to 5 s for the job to end, then `release_all`'s work filtered: only the titles `storage::usb_backed`
   (same `ours`/running filters, `lock_stacks` taken once, never MNT_FORCE), the PS4 fake installs whose hold link
-  points to an ejectable drive (`storage::on_ejectable`; ps4mount's "Stop (before rest mode)", #162; one whose PFS
-  the system still holds after prepare_sleep's kill stays and is logged) and `image::release_unused` keeping every
+  points to an ejectable drive (`storage::on_ejectable`; ps4mount's "Stop (before rest mode)", #162; a running one is
+  USB-backed too (`storage::usb_backed` follows the hold link), so prepare_sleep kills it first; one still in `running`
+  or whose PFS the system still holds is retried every second for `SLEEP_EXIT_TIMEOUT`, then stays and is logged) and `image::release_unused` keeping every
   image mount whose image file is not on an ejectable drive (an inner image followed up to its container). While
   asleep: a queued install does not start (polled each second), `get_retry` (ng update, self-update check) waits,
   and the auto-remove timers are cleared each second, so they restart at wake. The return to `WORKING` (1000)

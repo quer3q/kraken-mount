@@ -5,7 +5,7 @@
 
 use crate::web::State;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ffi::c_char;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -178,9 +178,18 @@ fn release(state: &State, usb_only: bool) {
     }
     let left: HashSet<String> = crate::register::controlled_titles(ours).unwrap_or_default().into_iter().collect();
     // Rest mode: only those whose package is on an ejectable drive, as ps4mount's "Stop (before rest mode)"
-    // (#162). The scan mounts them again after wake. ponytail: a USB game killed by prepare_sleep can still
-    // be in `running` or have its PFS held by the system here; it is left mounted and logged.
-    let (fake, fake_left) = crate::ps4fake::release_all(&running, |pkg| !usb_only || crate::storage::on_ejectable(pkg, &all));
+    // (#162). The scan mounts them again after wake. prepare_sleep has killed a running one (storage::usb_backed).
+    let only = |pkg: &Path| !usb_only || crate::storage::on_ejectable(pkg, &all);
+    let (mut fake, mut fake_left) = crate::ps4fake::release_all(&running, &only);
+    // Rest mode: a PS4 game prepare_sleep just killed can still be in `running`, and the system keeps its PFS a moment
+    // after exit (ps4fake::pfs_free). Retried for SLEEP_EXIT_TIMEOUT; what is still held then stays mounted and logged.
+    let t1 = Instant::now();
+    while usb_only && fake_left > 0 && t1.elapsed() < SLEEP_EXIT_TIMEOUT {
+        std::thread::sleep(Duration::from_secs(1));
+        let running: Vec<String> = state.running.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
+        let (n, l) = crate::ps4fake::release_all(&running, &only);
+        (fake, fake_left) = (fake + n, l);
+    }
     // Rest mode keeps the image mounts whose image file stays powered.
     let keep: HashSet<PathBuf> = all.iter().filter(|(_, img)| usb_only && !crate::storage::on_ejectable(img, &all))
         .map(|(mp, _)| mp.clone()).collect();
