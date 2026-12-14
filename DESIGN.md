@@ -623,7 +623,8 @@ exit unmounts included, runs as usual, and once off the next drive sync mounts t
 without it the loop polls every 250 ms), which SIGKILLs once the game of every session whose title is USB-backed
 (`storage::usb_backed(tid, web::mount_table, image::mounts)`: a `/system_ex/app/<TID>` layer source under an ejectable
 drive (`/mnt/usbN`, `/mnt/ext0`; `/mnt/ext1` is the M.2 slot and stays powered), or under an image mount whose image
-file is, an inner image followed up, or a pkg game whose `.pkg` (`cache::pkg_source`) is so; SMP `terminate_game_for_sleep`)
+file is, an inner image followed up, or a pkg game whose `.pkg` (`cache::pkg_source`) is so, or a PS4 fake install of
+ours whose hold link (`ps4fake::package`) is so; SMP `terminate_game_for_sleep`)
 and, every 250 ms, unmounts every session's sandbox aliases of ejectable drives (also of a game left running; never forced, busy
 logged once). Blocks until done or `timeout`; returns the title ids still holding a USB layer: a killed title until its
 session ends (exit cleanup, ShellCore's teardown), a session with a busy alias. No watcher answer in time: the titles
@@ -1089,6 +1090,7 @@ pub fn place(src: &Source) -> std::io::Result<()>;          // the install files
 pub fn mount(tid: &str) -> std::io::Result<()>;             // nullfs HOLD/<TID> -> /user/app/<TID>; no-op when ours is on top; Err while stopping, on a foreign top or a real install
 pub fn unmount(tid: &str, running: &HashSet<String>) -> std::io::Result<()>; // only ours, never MNT_FORCE; Ok when nothing is mounted; Err while running or /mnt/sandbox/pfsmnt/<TID>-* exists
 pub fn mounted(tid: &str) -> bool;                          // ours is the top layer
+pub fn package(tid: &str) -> Option<PathBuf>;               // its hold link's target (the system's path); None without one
 pub fn registered(tid: &str) -> bool;                       // app.db + hold link + d0.pdb
 pub fn remove(tid: &str, running: &HashSet<String>) -> std::io::Result<()>; // unmount (a mount left = Err), register::uninstall when in app.db, delete the hold dir; the .pkg is never touched; Err when the hold dir's app.pkg is a file (a real package)
 pub fn release_all(running: &[String], only: impl Fn(&Path) -> bool) -> (usize, usize); // shutdown/Stop: every one of ours; rest mode: those whose hold link target `only` takes; (released, left)
