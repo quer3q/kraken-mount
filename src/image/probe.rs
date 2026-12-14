@@ -115,20 +115,42 @@ fn read(image: &Path, fs: Fs) -> io::Result<Probe> {
     Ok(Probe { game, param, inner, zstd, lz4 })
 }
 
-type Key = (PathBuf, u64, i64);
+type Key = (PathBuf, u64, (i64, u32));
 
 /// One probe per (path, size, mtime), bad-image errors included: an image is walked again only
 /// when it changes, not every scan pass.
 static CACHE: OnceLock<Mutex<HashMap<Key, Result<Probe, (ErrorKind, String)>>>> = OnceLock::new();
 
-/// The game in `image` (format `fs`), read without attaching it. `size` and `mtime` are the file's.
-pub fn probe(image: &Path, fs: Fs, size: u64, mtime: i64) -> io::Result<Probe> {
+/// The game in `image` (format `fs`), read without attaching it. `size` and `mtime` (seconds, nanoseconds) are the file's.
+pub fn probe(image: &Path, fs: Fs, size: u64, mtime: (i64, u32)) -> io::Result<Probe> {
     let key = (image.to_path_buf(), size, mtime);
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(r) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return r.clone().map_err(|(k, m)| Error::new(k, m));
     }
-    let r = read(image, fs);
+    // The disk memo (memo.rs): a start walks an unchanged image's file list again only on a miss.
+    let st = (size, mtime.0, mtime.1);
+    let stored = crate::memo::get("probe", image, st).and_then(|v| Some(Probe {
+        game: v["game"].as_str()?.to_owned(),
+        param: crate::memo::unhex(v["param"].as_str()?)?,
+        inner: match &v["inner"] {
+            serde_json::Value::Null => None,
+            i => Some(i.as_str()?.to_owned()),
+        },
+        zstd: v["zstd"].as_bool()?,
+        lz4: v["lz4"].as_bool()?,
+    }));
+    let cold = stored.is_none();
+    let r = match stored {
+        Some(p) => Ok(p),
+        None => read(image, fs),
+    };
+    // ponytail: only a good read goes to disk; a bad image is walked again once per start.
+    if let (true, Ok(p)) = (cold, &r) {
+        crate::memo::put("probe", image, st, serde_json::json!({
+            "game": p.game, "param": crate::memo::hex(&p.param), "inner": p.inner, "zstd": p.zstd, "lz4": p.lz4,
+        }));
+    }
     // An OS error (USB hiccup, drive spinning up) is retried next pass; a bad or truncated image is kept.
     if r.as_ref().err().is_none_or(|e| e.raw_os_error().is_none()) {
         let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());

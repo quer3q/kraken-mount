@@ -4,6 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kraken Mount v__VERSION__</title>
+<link rel="icon" type="image/png" href="/app-icon.png">
+<link rel="apple-touch-icon" href="/app-icon.png">
+<script>
+// The look stored at the last visit, set before the first paint: the page opens from the AppCache
+// before the payload answers. Anything odd keeps the defaults.
+var UI_KEY = 'krakenmount.ui', ST_KEY = 'krakenmount.state', uiSaved = {};
+try { uiSaved = JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch (e) {}
+(function (h) {
+  if (/^(dark|light)$/.test(uiSaved.ui_theme)) h.setAttribute('data-theme', uiSaved.ui_theme);
+  if (/^(abyss|ember|moss|cobalt|dusk|rose|sand|volt|mono)$/.test(uiSaved.ui_scheme)) h.setAttribute('data-scheme', uiSaved.ui_scheme);
+  if (uiSaved.ui_sidebar_collapsed === true) h.className += ' rail-collapsed';
+})(document.documentElement);
+</script>
 <style>
 /* Hallmark · macrostructure: Workbench (side rail + working pane) · genre: atmospheric · tone: utilitarian
  * nav: N3 side-rail · themes: abyss/ember/moss/cobalt/dusk/rose/sand/volt/mono x dark/light · tokens first, colors never raw below them */
@@ -617,10 +630,6 @@ img { display: block; }
    leaves no highlight behind. :focus-visible would do it, but old WebKit lacks it. Text fields keep their
    fill while focused: that is the editing state. */
 :focus { outline: none; }
-.visually-hidden {
-  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-}
 .icon { width: 1.15rem; height: 1.15rem; flex: none; }
 /* One control style on every screen: filled, no border. On the page the fill is --surface; inside a
    filled box (settings groups, drive cards, game sheet, dialogs, banners) it steps up to --surface-2. */
@@ -752,6 +761,10 @@ button.shoulder:hover { color: var(--ink); }
 [dir="rtl"] .search { padding: 0 2.6rem 0 var(--space-3); background-position: right 0.75rem center; }
 .storage { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); min-width: 0; margin-left: auto; }
 .storage[hidden] { display: none; }
+/* Scan status (state.scan): quiet text with a pulsing dot, hidden when idle. */
+.scanst { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scandot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent); -webkit-animation: fpulse 2s infinite; animation: fpulse 2s infinite; }
+@media (prefers-reduced-motion: reduce) { .scandot { -webkit-animation: none; animation: none; } }
 /* Drives: compact chips that filter the grid (label, use meter, free space). */
 button.drive { height: 2.7rem; gap: var(--space-2); padding: 0 var(--space-3); font-size: 1rem; }
 button.drive b { font-weight: 600; }
@@ -1347,6 +1360,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
     </div>
     <div class="tools">
       <input class="search" id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search" data-i18n-aria="search">
+      <div class="scanst" id="scanst" role="status" hidden><span class="scandot"></span><span id="scanstt"></span></div>
       <div class="storage" id="storage" role="group" data-i18n-aria="fDrive"></div>
     </div>
   </div>
@@ -1405,7 +1419,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
     </section>
     </div>
     <div class="ipane" data-ipane="kept" hidden>
-    <section class="group" id="ikept" aria-labelledby="itab-kept">
+    <section class="group" aria-labelledby="itab-kept">
       <p class="bphint ihint" data-i18n="keptHint">These are installed. Deleting the .pkg frees the drive and keeps the game.</p>
       <div id="keptlist"></div>
       <p class="dstats ihint" id="keptnone" hidden data-i18n="keptNone">No installed game has its .pkg in the scan folders.</p>
@@ -1591,7 +1605,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
 </section>
 
 <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-  <form class="settings" id="sform" onsubmit="return false">
+  <form class="settings" onsubmit="return false">
   <div class="settings-top">
     <h2 data-i18n="settings">Settings</h2>
     <div class="msg" id="smsg" role="status" aria-live="polite"></div>
@@ -1794,6 +1808,7 @@ var MSG = {
     stopBusy: 'A game is running: close it first, then stop Kraken Mount.',
     stopInstall: 'An install is running or queued: wait for it to finish or cancel it, then stop Kraken Mount.',
     waitSmp: 'ShadowMount+ is running: stop it to use Kraken Mount. Games appear once it stops.',
+    scStart: 'Starting: checking known games', scScan: 'Scanning drives', scCheck: 'Checking files',
     scanOffBanner: 'Scanning is off until Kraken Mount restarts, so new games are not added. Turn it back on in Settings.',
     stopped: 'Kraken Mount stopped. Open the Kraken Mount tile to start it again.',
     // Library: filters, drives, cards, empty state, log
@@ -2019,6 +2034,7 @@ var MSG = {
     stopBusy: 'Идёт игра: сначала закройте её, затем остановите Kraken Mount.',
     stopInstall: 'Идёт или ожидает установка: дождитесь её окончания или отмените, затем остановите Kraken Mount.',
     waitSmp: 'Запущен ShadowMount+: остановите его, чтобы использовать Kraken Mount. Игры появятся после его остановки.',
+    scStart: 'Запуск: проверка известных игр', scScan: 'Сканирование накопителей', scCheck: 'Проверка файлов',
     scanOffBanner: 'Сканирование отключено до перезапуска Kraken Mount, новые игры не добавляются. Включить его можно в разделе Настройки.',
     stopped: 'Kraken Mount остановлен. Чтобы запустить его снова, откройте плитку Kraken Mount.',
     prevFilter: 'Предыдущий фильтр (L2)', nextFilter: 'Следующий фильтр (R2)', sourceType: 'Тип источника',
@@ -2275,6 +2291,7 @@ var MSG = {
     stopBusy: '有游戏正在运行：请先关闭游戏，再停止 Kraken Mount。',
     stopInstall: '有安装正在进行或排队：请等待完成或取消，再停止 Kraken Mount。',
     waitSmp: 'ShadowMount+ 正在运行：请停止它以使用 Kraken Mount。停止后游戏将会显示。',
+    scStart: '启动中：正在检查已知游戏', scScan: '正在扫描驱动器', scCheck: '正在检查文件',
     scanOffBanner: '扫描已关闭，直到 Kraken Mount 重启，不会添加新游戏。可在设置中重新开启。',
     stopped: 'Kraken Mount 已停止。打开 Kraken Mount 磁贴即可再次启动。',
     prevFilter: '上一个筛选 (L2)', nextFilter: '下一个筛选 (R2)', sourceType: '来源类型',
@@ -2531,6 +2548,7 @@ var MSG = {
     stopBusy: 'Ein Spiel läuft: Schließen Sie es zuerst und beenden Sie dann Kraken Mount.',
     stopInstall: 'Eine Installation läuft oder wartet: Warten Sie das Ende ab oder brechen Sie sie ab und beenden Sie dann Kraken Mount.',
     waitSmp: 'ShadowMount+ läuft: Beenden Sie es, um Kraken Mount zu nutzen. Die Spiele erscheinen, sobald es beendet ist.',
+    scStart: 'Start: Bekannte Spiele werden geprüft', scScan: 'Laufwerke werden gescannt', scCheck: 'Dateien werden geprüft',
     scanOffBanner: 'Der Scan ist bis zum Neustart von Kraken Mount aus, neue Spiele werden nicht hinzugefügt. In den Einstellungen wieder einschalten.',
     stopped: 'Kraken Mount wurde beendet. Öffnen Sie die Kachel Kraken Mount, um es erneut zu starten.',
     prevFilter: 'Vorheriger Filter (L2)', nextFilter: 'Nächster Filter (R2)', sourceType: 'Quelltyp',
@@ -2787,6 +2805,7 @@ var MSG = {
     stopBusy: 'Hay un juego en curso: ciérralo primero y luego detén Kraken Mount.',
     stopInstall: 'Hay una instalación en curso o en cola: espera a que termine o cancélala y luego detén Kraken Mount.',
     waitSmp: 'ShadowMount+ está en ejecución: detenlo para usar Kraken Mount. Los juegos aparecerán cuando se detenga.',
+    scStart: 'Iniciando: comprobando juegos conocidos', scScan: 'Escaneando unidades', scCheck: 'Comprobando archivos',
     scanOffBanner: 'El escaneo está desactivado hasta que Kraken Mount se reinicie, no se añaden juegos nuevos. Vuelve a activarlo en Ajustes.',
     stopped: 'Kraken Mount se ha detenido. Abre el icono de Kraken Mount para iniciarlo de nuevo.',
     prevFilter: 'Filtro anterior (L2)', nextFilter: 'Filtro siguiente (R2)', sourceType: 'Tipo de origen',
@@ -3043,6 +3062,7 @@ var MSG = {
     stopBusy: 'Un jeu est en cours : fermez-le, puis arrêtez Kraken Mount.',
     stopInstall: 'Une installation est en cours ou en attente : attendez la fin ou annulez-la, puis arrêtez Kraken Mount.',
     waitSmp: 'ShadowMount+ est en cours d\'exécution : arrêtez-le pour utiliser Kraken Mount. Les jeux apparaîtront dès son arrêt.',
+    scStart: 'Démarrage : vérification des jeux connus', scScan: 'Analyse des disques', scCheck: 'Vérification des fichiers',
     scanOffBanner: "L'analyse est désactivée jusqu'au redémarrage de Kraken Mount, aucun nouveau jeu n'est ajouté. Réactivez-la dans les Paramètres.",
     stopped: 'Kraken Mount est arrêté. Ouvrez la vignette Kraken Mount pour le relancer.',
     prevFilter: 'Filtre précédent (L2)', nextFilter: 'Filtre suivant (R2)', sourceType: 'Type de source',
@@ -3299,6 +3319,7 @@ var MSG = {
     stopBusy: 'ゲームが実行中です: 先にゲームを閉じてから Kraken Mount を停止してください。',
     stopInstall: 'インストールが実行中または待機中です: 完了を待つかキャンセルしてから Kraken Mount を停止してください。',
     waitSmp: 'ShadowMount+ が実行中です: Kraken Mount を使うには停止してください。停止するとゲームが表示されます。',
+    scStart: '起動中: 既知のゲームを確認中', scScan: 'ドライブをスキャン中', scCheck: 'ファイルを確認中',
     scanOffBanner: 'Kraken Mount を再起動するまでスキャンはオフです。新しいゲームは追加されません。設定で再びオンにできます。',
     stopped: 'Kraken Mount は停止しました。再び起動するには Kraken Mount タイルを開いてください。',
     prevFilter: '前のフィルター (L2)', nextFilter: '次のフィルター (R2)', sourceType: 'ソースの種類',
@@ -3555,6 +3576,7 @@ var MSG = {
     stopBusy: 'Há um jogo em execução: feche-o primeiro e depois pare o Kraken Mount.',
     stopInstall: 'Há uma instalação em execução ou na fila: aguarde o fim ou cancele-a e depois pare o Kraken Mount.',
     waitSmp: 'O ShadowMount+ está em execução: pare-o para usar o Kraken Mount. Os jogos aparecem quando ele parar.',
+    scStart: 'Iniciando: verificando jogos conhecidos', scScan: 'Varrendo unidades', scCheck: 'Verificando arquivos',
     scanOffBanner: 'A varredura está desativada até o Kraken Mount reiniciar, nenhum jogo novo é adicionado. Ative de novo em Configurações.',
     stopped: 'O Kraken Mount foi parado. Abra o bloco do Kraken Mount para iniciá-lo de novo.',
     prevFilter: 'Filtro anterior (L2)', nextFilter: 'Próximo filtro (R2)', sourceType: 'Tipo de origem',
@@ -3811,6 +3833,7 @@ var MSG = {
     stopBusy: 'Un gioco è in esecuzione: chiudilo prima, poi arresta Kraken Mount.',
     stopInstall: 'Un\'installazione è in corso o in coda: attendi la fine o annullala, poi arresta Kraken Mount.',
     waitSmp: 'ShadowMount+ è in esecuzione: arrestalo per usare Kraken Mount. I giochi compariranno quando si arresta.',
+    scStart: 'Avvio: controllo dei giochi noti', scScan: 'Scansione delle unità', scCheck: 'Controllo dei file',
     scanOffBanner: 'La scansione è disattivata fino al riavvio di Kraken Mount, non vengono aggiunti nuovi giochi. Riattivala nelle Impostazioni.',
     stopped: 'Kraken Mount è stato arrestato. Apri il riquadro Kraken Mount per avviarlo di nuovo.',
     prevFilter: 'Filtro precedente (L2)', nextFilter: 'Filtro successivo (R2)', sourceType: 'Tipo di sorgente',
@@ -4067,6 +4090,7 @@ var MSG = {
     stopBusy: '게임이 실행 중입니다: 먼저 게임을 닫은 다음 Kraken Mount를 중지하세요.',
     stopInstall: '설치가 진행 중이거나 대기 중입니다: 완료될 때까지 기다리거나 취소한 다음 Kraken Mount를 중지하세요.',
     waitSmp: 'ShadowMount+가 실행 중입니다: Kraken Mount를 사용하려면 중지하세요. 중지되면 게임이 표시됩니다.',
+    scStart: '시작 중: 알려진 게임 확인 중', scScan: '드라이브 스캔 중', scCheck: '파일 확인 중',
     scanOffBanner: 'Kraken Mount를 다시 시작할 때까지 스캔이 꺼져 있어 새 게임이 추가되지 않습니다. 설정에서 다시 켤 수 있습니다.',
     stopped: 'Kraken Mount가 중지되었습니다. 다시 시작하려면 Kraken Mount 타일을 여세요.',
     prevFilter: '이전 필터 (L2)', nextFilter: '다음 필터 (R2)', sourceType: '소스 유형',
@@ -4323,6 +4347,7 @@ var MSG = {
     stopBusy: 'هناك لعبة قيد التشغيل: أغلقها أولًا، ثم أوقف Kraken Mount.',
     stopInstall: 'هناك تثبيت قيد التشغيل أو في الانتظار: انتظر حتى ينتهي أو ألغه، ثم أوقف Kraken Mount.',
     waitSmp: 'ShadowMount+ قيد التشغيل: أوقفه لاستخدام Kraken Mount. ستظهر الألعاب عند إيقافه.',
+    scStart: 'بدء التشغيل: فحص الألعاب المعروفة', scScan: 'جارٍ مسح محركات الأقراص', scCheck: 'جارٍ فحص الملفات',
     scanOffBanner: 'المسح متوقف حتى إعادة تشغيل Kraken Mount، ولن تُضاف ألعاب جديدة. أعد تشغيله من الإعدادات.',
     stopped: 'توقّف Kraken Mount. افتح لوحة Kraken Mount لتشغيله مرة أخرى.',
     prevFilter: 'الفلتر السابق (L2)', nextFilter: 'الفلتر التالي (R2)', sourceType: 'نوع المصدر',
@@ -4587,7 +4612,8 @@ function detectLang() {
   }
   return 'en';
 }
-var langChoice = null, lang = detectLang();
+// The stored choice first (uiSaved, the head script); useSettings() corrects it when config.toml differs.
+var langChoice = isLang(uiSaved.ui_lang) ? uiSaved.ui_lang : null, lang = langChoice || detectLang();
 function t(key, args) {
   var own = MSG[lang] && MSG[lang][key], m = own != null ? own : MSG.en[key];
   if (m == null) return key;
@@ -4667,6 +4693,8 @@ function setLang(l, save) {
 }
 var state = null, cardsById = {}, filter = 'all', query = '', driveFilter = '', openTid = null, opener = null;
 var confirmFn = null, confirmOpener = null, timer = null, queued = false, pollReq = 0;
+// stateLive: state came from the payload, not from storage; stText: the library text in storage.
+var stateLive = false, stText = '', stGames = '', stAt = 0;
 var logOpen = false, settingsLoaded = false, sizesRequest = 0, modalActionError = '';
 var PS = /PlayStation (?:4|5)\b/i.test(navigator.userAgent || '');
 var ELF = 'http://127.0.0.1:9021/data/krakenmount/kraken-mount.elf';
@@ -4844,13 +4872,39 @@ function gameHue(id) {
   for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
   return h;
 }
+// Small JPEG copies of the covers, kept for a cold start: the payload serves the art, and the PS5 browser keeps no
+// image cache across one. thumbs: { title id: [cache_built key, data URL] }.
+var TH_KEY = 'krakenmount.thumbs', thumbs = {}, thumbTimer = null;
+try { thumbs = JSON.parse(localStorage.getItem(TH_KEY)) || {}; } catch (e) {}
+function thumbKeep(tid, key, img) {
+  var t = thumbs[tid], s = 192, w = img.naturalWidth, h = img.naturalHeight, m = Math.min(w, h);
+  if ((t && t[0] === key) || !m) return;
+  try {
+    var cv = document.createElement('canvas');
+    cv.width = cv.height = s;
+    // The middle square, as object-fit: cover shows it on a card.
+    cv.getContext('2d').drawImage(img, (w - m) / 2, (h - m) / 2, m, m, 0, 0, s, s);
+    thumbs[tid] = [key, cv.toDataURL('image/jpeg', 0.8)];
+  } catch (e) { return; }
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(thumbSave, 1000);
+}
+function thumbSave() {
+  // Only titles of the live library stay.
+  var keep = {}, ids = {};
+  ((state && state.games) || []).forEach(function (g) { if (g && g.title_id) ids[g.title_id] = 1; });
+  for (var k in thumbs) if (ids[k]) keep[k] = thumbs[k];
+  thumbs = keep;
+  try { localStorage.setItem(TH_KEY, JSON.stringify(thumbs)); } catch (e) { /* Full or refused: covers load live only. */ }
+}
 function makeCover() {
-  var cover = el('div', 'cover'), ini = el('div', 'ini'), img = el('img');
-  img.alt = '';
-  img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:none';
+  var cover = el('div', 'cover'), ini = el('div', 'ini'), th = el('img'), img = el('img');
+  th.alt = img.alt = '';
+  th.style.cssText = img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:none';
   cover.appendChild(ini);
+  cover.appendChild(th);
   cover.appendChild(img);
-  return { el: cover, ini: ini, img: img, key: null, status: null, failed: false };
+  return { el: cover, ini: ini, th: th, img: img, key: null, status: null, failed: false };
 }
 function updateCover(c, g) {
   c.el.style.background = coverStyle(gameHue(g.title_id));
@@ -4861,11 +4915,18 @@ function updateCover(c, g) {
     c.key = key;
     c.failed = false;
     c.img.style.display = 'none';
-    var img = c.img, tid = encodeURIComponent(g.title_id), version = '?v=' + encodeURIComponent(key);
-    img.onload = function () { img.style.display = 'block'; };
+    var img = c.img, raw = g.title_id, tid = encodeURIComponent(raw), version = '?v=' + encodeURIComponent(key), kept = thumbs[raw];
+    // The kept copy of this build shows at once, under the real icon until that loads.
+    if (kept && kept[0] === key) { c.th.src = kept[1]; c.th.style.display = 'block'; } else c.th.style.display = 'none';
+    img.onload = function () {
+      img.style.display = 'block';
+      if (stateLive) thumbKeep(raw, key, img);
+    };
     // icon0.png (512x512, the home-screen tile) fits the square frames of cards and the sheet;
     // pic0.png (16:9, 3840x2160, often 10+ MB) is only the fallback when a game has no icon.
     img.onerror = function () {
+      // Drawn from storage and not in the browser cache: initials until the first live state tries again.
+      if (!stateLive) { c.key = null; img.style.display = 'none'; return; }
       if (img.src.indexOf('/icon/') >= 0) img.src = '/pic/' + tid + version;
       else { img.style.display = 'none'; c.failed = true; }
     };
@@ -6727,6 +6788,19 @@ async function poll() {
     return;
   }
   state = next;
+  stateLive = true;
+  // The library as last seen, for the next open (not the log or what runs now). Free space and sizes change all the
+  // time: it is written when the games change, else at most once a minute.
+  try {
+    var games = JSON.stringify(state.games);
+    if (games !== stGames || Date.now() - stAt > 60000) {
+      stGames = games;
+      stAt = Date.now();
+      var keep = JSON.stringify({ games: state.games, drives: state.drives, cache: state.cache });
+      // shortcut: a library over 1M chars is not stored (the quota is about 5 MB of UTF-16), trim the fields if one gets there
+      if (keep !== stText && keep.length < 1000000) { stText = keep; localStorage.setItem(ST_KEY, keep); }
+    }
+  } catch (e) { /* Storage refused or full: the next open starts empty, as before. */ }
   // The page opened before the payload ran: its settings were never loaded.
   if (!cfg && !settingsBooting) {
     settingsBooting = true;
@@ -6746,6 +6820,10 @@ async function poll() {
     setBanner('waiting', !!state.waiting, function () { return t('waitSmp'); });
     setBanner('scanoff', state.scan_off === true, function () { return t('scanOffBanner'); });
     if (!$('f_scan_off').disabled) $('f_scan_off').checked = state.scan_off === true;
+    var sc = state.scan || {}, scKey = {start: 'scStart', scan: 'scScan', check: 'scCheck'}[sc.phase];
+    $('scanst').hidden = !scKey;
+    // The scan phase has no total until discovery ends: no numbers then.
+    if (scKey) live($('scanstt'), function () { return t(scKey) + (sc.total > 0 || sc.phase !== 'scan' ? ' ' + (sc.done || 0) + '/' + (sc.total || 0) : ''); });
     var games = Array.isArray(state.games) ? state.games : [];
     renderChips(games);
     renderStorage(state.drives);
@@ -6864,7 +6942,8 @@ function readSettings() {
 // ---- UI settings and auto-save: every control posts on change, there is no Save button ----
 // POST /api/settings merges the keys it gets into config.toml: each save sends only what changed.
 var THEMES = ['dark', 'light'], SCHEMES = ['abyss', 'ember', 'moss', 'cobalt', 'dusk', 'rose', 'sand', 'volt', 'mono'];
-var uiNow = { ui_theme: 'dark', ui_scheme: 'abyss', ui_sidebar_collapsed: false };
+// From storage at start (applyUi checks the values); uiText is what storage holds.
+var uiNow = { ui_theme: uiSaved.ui_theme, ui_scheme: uiSaved.ui_scheme, ui_sidebar_collapsed: uiSaved.ui_sidebar_collapsed }, uiText = '';
 var cfg = null, saving = false, dirty = false, typeTimer = null, msgTimer = null;
 function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
 function applyUi(v) {
@@ -6875,6 +6954,9 @@ function applyUi(v) {
   h.setAttribute('data-theme', theme);
   h.setAttribute('data-scheme', scheme);
   h.classList.toggle('rail-collapsed', collapsed);
+  // Every change (config.toml, a click, the language) is kept for the next open's first paint.
+  var s = JSON.stringify({ ui_theme: theme, ui_scheme: scheme, ui_sidebar_collapsed: collapsed, ui_lang: langChoice || '' });
+  if (s !== uiText) { uiText = s; try { localStorage.setItem(UI_KEY, s); } catch (e) {} }
   var b = $('railtoggle'), label = t(collapsed ? 'expandMenu' : 'collapseMenu');
   b.setAttribute('aria-expanded', String(!collapsed));
   b.setAttribute('aria-label', label);
@@ -7559,7 +7641,7 @@ function renderAll() {
   applyUi(uiNow);
   fillLangSelect();
   setText($('logtoggle'), t(logOpen ? 'hideLog' : 'showLog'));
-  ['offline', 'lowspace', 'paused', 'smsg', 'fmsg', 'eject', 'amprstatus', 'amprmsg', 'hdmsg', 'srmsg', 'flmsg', 'imsg'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
+  ['offline', 'lowspace', 'paused', 'smsg', 'fmsg', 'eject', 'amprstatus', 'amprmsg', 'hdmsg', 'srmsg', 'flmsg', 'imsg', 'scanstt'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
   renderUpdate();
   if (state) {
     var games = Array.isArray(state.games) ? state.games : [];
@@ -7582,7 +7664,15 @@ function renderAll() {
 live($('offline'), function () { return t('offline'); });
 applyLang();
 applyUi(uiNow);
-bootSettings().then(function () {
+// The last library from storage draws at once, without the settings wait (the offline banner says it is
+// not live yet); the first live state replaces it.
+try {
+  stText = localStorage.getItem(ST_KEY) || '';
+  state = JSON.parse(stText || 'null');
+} catch (e) {}
+if (!state || !Array.isArray(state.games)) state = null;
+var settingsBoot = bootSettings();
+(state ? Promise.resolve() : settingsBoot).then(function () {
   renderAll();
   setTimeout(function () { document.documentElement.classList.remove('booting'); }, 50);
   $('tab-library').focus();

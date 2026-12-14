@@ -87,8 +87,7 @@ pub fn save_to(path: &Path, crashes: &HashMap<String, Crash>) -> std::io::Result
         })
         .collect();
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::Value::Object(map).to_string())?;
-    std::fs::rename(&tmp, path)
+    crate::sys::write_atomic(path, &tmp, serde_json::Value::Object(map).to_string().as_bytes(), None, false)
 }
 
 /// FILE's parse, kept while its (inode, size, mtime) holds: `/api/state` asks on every UI poll.
@@ -113,6 +112,8 @@ pub fn check(tid: &str, pid: libc::pid_t, status: &str, when: &str) -> bool {
     let Some((folder, process)) = find_in(Path::new(DIR), tid, pid) else { return false };
     log!("{tid}: crashed ({process}, {status}), dump found {when}; the console's crash dump: {DIR}/{folder}");
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = load();
     all.insert(tid.to_string(), Crash { at, process, folder, status: status.to_string() });
     if let Err(e) = save_to(Path::new(FILE), &all) {

@@ -1,8 +1,5 @@
 //! Kraken Mount: start-up, the scan loop, self copy, bundled ampr-emu-ng (DESIGN.md).
 
-// ponytail: ampr_index keeps two unused format constants.
-#![allow(dead_code)]
-
 #[macro_use]
 mod sys;
 mod i18n;
@@ -16,11 +13,14 @@ mod crash;
 mod fan;
 mod files;
 mod launch;
+mod memo;
 mod net;
 mod ps4fake;
 mod register;
 mod scan;
 mod shutdown;
+mod soft;
+mod start;
 mod storage;
 mod update;
 mod web;
@@ -37,8 +37,6 @@ use std::time::{Duration, Instant};
 /// Failed games: inputs_key and when; retried after RETRY_FAILED or when the key changes.
 type Failed = HashMap<PathBuf, (String, Instant)>;
 const RETRY_FAILED: Duration = Duration::from_secs(600);
-/// A build, register, relink, purge or game run may have changed the caches: the pass re-walks them.
-static CACHES_CHANGED: AtomicBool = AtomicBool::new(true);
 use web::State;
 
 pub const DATA_DIR: &str = "/data/krakenmount";
@@ -70,7 +68,7 @@ fn inputs_key(src: &Source, s: &Settings) -> String {
 fn check_space(state: &State, s: &Settings) {
     static WARNED: AtomicBool = AtomicBool::new(false);
     let free = storage::space("/data").map_or(u64::MAX, |(free, _)| free);
-    let low = free < s.low_space_gb << 30;
+    let low = free < s.low_space_gb.saturating_mul(1 << 30);
     state.low_space.store(low, Ordering::SeqCst);
     if low && !WARNED.swap(true, Ordering::SeqCst) {
         toast(s, &i18n::low_space(i18n::lang(), free >> 30));
@@ -94,6 +92,7 @@ enum Reg {
     Staged,
 }
 
+
 /// Builds when stale or forced, then registers. An installed title: build only, then our old stack dropped.
 fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, forced: bool) -> std::io::Result<Reg> {
     let tid = &src.title_id;
@@ -102,11 +101,13 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
         cache::refresh_fakelib(src, s)?;
     }
     let stale = forced || !matches!(fresh, Fresh::Fresh | Fresh::Fakelib(_));
+    // Only an untouched cache waits for the soft pass; a fakelib refresh wrote new files.
+    let soft = !forced && matches!(fresh, Fresh::Fresh);
     let app0 = cache::app0(src);
     if src.kind == Kind::Installed {
         if stale {
             // Was run through ng: our nullfs over the cache goes before the build empties it.
-            if cache::stamp_kind(tid).as_deref() == Some("pkg") {
+            if cache::stamp_kind(tid).as_deref() == Some(cache::STAMP_PKG) {
                 register::drop_cache_layer(tid)?;
             }
             remember_old_source(tid);
@@ -117,7 +118,7 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
             check_space(state, s);
             r?;
         }
-        cache::fix_access(src);
+        soft::access(src, soft);
         drop_old_mount(s, tid);
         return Ok(Reg::Kept);
     }
@@ -131,13 +132,13 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
             check_space(state, s);
             r?;
         }
-        cache::fix_access(src);
+        soft::access(src, soft);
         register::mount_over_install(tid, &app0)?;
         return Ok(Reg::Kept);
     }
     if !stale && register::is_registered(tid) {
         // ponytail: registered by an earlier run: only the nullfs is redone (no sce_sys copy, no install call).
-        cache::fix_access(src);
+        soft::access(src, soft);
         register::mount(tid, &app0, backport_of(src))?;
         return Ok(Reg::Kept);
     }
@@ -149,7 +150,7 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
         check_space(state, s);
         r?;
     }
-    cache::fix_access(src);
+    soft::access(src, false);
     let t0 = std::time::Instant::now();
     let new = register::register(tid, &app0, &cache::sce_sys(src), backport_of(src))?;
     log!("{tid}: {} in {} ms", if new { "registered" } else { "staged" }, t0.elapsed().as_millis());
@@ -174,7 +175,7 @@ fn relink_moved(s: &Settings, src: &Source, from: &std::path::Path) -> std::io::
     if src.kind == Kind::Ps4Pkg {
         ps4fake::place(src)?;
     }
-    CACHES_CHANGED.store(true, Ordering::SeqCst);
+    // ponytail: the relink rewrites links and the stamp only; the cache's known size is kept.
     cache::relink(src, s, from)?;
     // A registered title skips build_and_register, and the moved copy may have other modes.
     cache::fix_access(src);
@@ -215,17 +216,23 @@ fn process(
     if src.kind == Kind::Ps4Pkg && install::busy_tid().as_deref() == Some(tid.as_str()) {
         return;
     }
-    // A fake install whose .pkg is gone (the link dangles) while a folder or image of the title is the source now: it goes
-    // first, as process_ps4 does the other way round, or the folder would register through its nullfs into the hold dir.
-    // Only a confirmed missing target: a USB hiccup's other errors must not remove a working fake install.
-    let gone = || std::fs::metadata(format!("{}/{tid}/app.pkg", ps4fake::HOLD))
-        .is_err_and(|e| matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)));
-    if src.kind != Kind::Ps4Pkg && src.kind != Kind::Installed && ps4fake::owned(tid) && gone() {
+    // Our fake install goes first whenever a folder or image of the title is the source now (as process_ps4 does the
+    // other way round), or the folder would register through its nullfs into the hold dir. Only a readable target or a
+    // confirmed missing one: a USB hiccup's other errors must not remove a working fake install.
+    if src.kind != Kind::Ps4Pkg && src.kind != Kind::Installed && ps4fake::owned(tid) {
+        let hold = format!("{}/{tid}/app.pkg", ps4fake::HOLD);
+        if let Err(e) = std::fs::metadata(&hold) {
+            if !matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) {
+                // The folder must not register into our hold dir while the link is unreadable.
+                log!("{tid}: {hold}: {e}; {} skipped this pass", src.path.display());
+                return;
+            }
+        }
         let running = state.running.lock().unwrap().clone();
         match ps4fake::remove(tid, &running) {
             Ok(()) => {
                 registered.remove(tid);
-                log!("{tid}: fake install of a gone .pkg removed; {} is the source now", src.path.display());
+                log!("{tid}: fake install removed; {} is the source now", src.path.display());
                 state.update(&src.path, |g| g.status = "pending");
             }
             Err(e) => {
@@ -296,10 +303,6 @@ fn process_ps4(
     staged: &mut Vec<Source>, forced: bool, fresh: &Fresh,
 ) {
     let tid = &src.title_id;
-    // A real install of it (the Install button) owns /user/app/<TID> meanwhile; a leftover marker does not.
-    if install::busy_tid().as_deref() == Some(tid.as_str()) {
-        return;
-    }
     if !forced && failed.get(&src.path).is_some_and(|(k, at)| at.elapsed() < RETRY_FAILED && *k == inputs_key(src, s)) {
         state.update(&src.path, |g| g.status = "error");
         return;
@@ -320,7 +323,7 @@ fn process_ps4(
     // Registered by Kraken from another source of the title (a PS4 folder or image): that stack and registration go
     // first, as auto-remove does; the next pass fake-installs the package.
     // Only with our stamp: is_ours alone also passes another tool's registration. Without one, place refuses (in app.db, not ours).
-    if cache::stamp_kind(tid).is_some_and(|k| k != "ps4pkg") && register::is_ours(tid).is_ok() && register::in_app_db(tid) {
+    if cache::stamp_kind(tid).is_some_and(|k| k != cache::STAMP_PS4PKG && k != cache::STAMP_INSTALLED) && register::is_ours(tid).is_ok() && register::in_app_db(tid) {
         match register::unmount_title(tid).and_then(|()| register::uninstall(tid)) {
             Ok(()) => {
                 register::forget(tid);
@@ -336,7 +339,7 @@ fn process_ps4(
     }
     // A changed package: removed (unmount, uninstall, hold dir), placed again by the next pass. Ours by the hold link,
     // not by `registered`, which reads the new package's content id.
-    if matches!(fresh, Fresh::Stale(_)) && ps4fake::owned(tid) && cache::stamp_kind(tid).as_deref() == Some("ps4pkg") {
+    if matches!(fresh, Fresh::Stale(_)) && ps4fake::owned(tid) && cache::stamp_kind(tid).as_deref() == Some(cache::STAMP_PS4PKG) {
         log_rebuild(tid, fresh);
         let running = state.running.lock().unwrap().clone();
         match ps4fake::remove(tid, &running) {
@@ -344,9 +347,8 @@ fn process_ps4(
                 registered.remove(tid);
                 state.update(&src.path, |g| g.status = "pending");
             }
-            Err(e) => {
-                finish(state, s, src, registered, failed, Err(e), true);
-            }
+            // No failure memo or toast: retried next pass, as the relink arm does.
+            Err(e) => log!("{tid} ({}): {e}; retried next pass", src.path.display()),
         }
         return;
     }
@@ -379,7 +381,7 @@ static NO_OLD_MOUNT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::
 static OLD_SOURCES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
 fn remember_old_source(tid: &str) {
-    if matches!(cache::stamp_kind(tid).as_deref(), None | Some("installed")) {
+    if matches!(cache::stamp_kind(tid).as_deref(), None | Some(cache::STAMP_INSTALLED)) {
         return;
     }
     let mut old = OLD_SOURCES.lock().unwrap();
@@ -478,6 +480,11 @@ fn install_staged(
         batch_ok &= r.is_ok();
         if src.kind == Kind::Ps4Pkg && r.is_ok() {
             while !ps4fake::registered(&src.title_id) {
+                // Stop or rest mode: finish logs it without a failure memo; staged, the pass after wake retries.
+                if shutdown::stopping() {
+                    r = Err(std::io::Error::other("stopped before it was registered"));
+                    break;
+                }
                 if Instant::now() >= deadline {
                     r = Err(std::io::Error::other("not registered 30 s after it was handed to the system"));
                     break;
@@ -498,10 +505,13 @@ fn install_staged(
 fn mark_ready(state: &State, src: &Source) {
     let missing = state.games.lock().unwrap().iter().any(|g| g.src.path == src.path && g.cache_built.is_none());
     let info = missing.then(|| (cache::size(&src.title_id), cache::built_at(&src.title_id)));
+    if let Some((size, _)) = info {
+        state.set_size(&src.title_id, size);
+    }
     state.update(&src.path, |g| {
         g.status = "ready";
-        if let Some((size, built)) = info {
-            (g.cache_size, g.cache_built) = (size, built);
+        if let Some((_, built)) = info {
+            g.cache_built = built;
         }
     });
 }
@@ -513,8 +523,14 @@ fn finish(
     r: std::io::Result<bool>, notify: bool,
 ) -> bool {
     let tid = &src.title_id;
-    CACHES_CHANGED.store(true, Ordering::SeqCst);
-    let (size, built) = (cache::size(tid), cache::built_at(tid));
+    // A title queued for its access walk: the drain sets its size (0 in the UI until then on the first pass).
+    // Any other: walked here, and a size-only job of it is done with.
+    let soft = soft::queued(tid);
+    let cur = state.cache_sizes.lock().unwrap().get(tid).copied().unwrap_or(0);
+    let (size, built) = (if soft { cur } else { cache::size(tid) }, cache::built_at(tid));
+    if !soft {
+        state.set_size(tid, size);
+    }
     match r {
         Ok(new) => {
             failed.remove(&src.path);
@@ -668,14 +684,7 @@ fn save(path: &str, b: &[u8]) -> std::io::Result<bool> {
         return Ok(false);
     }
     let tmp = format!("{path}.tmp");
-    let r = std::fs::File::create(&tmp)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, b).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(0o777)))
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    r.map(|()| true)
+    sys::write_atomic(path, &tmp, b, Some(0o777), true).map(|()| true)
 }
 
 /// Stage 2: writes the bundle, then stage 1 to SELF_COPY, and starts stage 1 through elfldr.
@@ -809,14 +818,7 @@ pub(crate) fn is_module(b: &[u8]) -> bool {
 /// so a scan never copies a half-written one.
 fn write_ampr(path: &str, b: &[u8], version: &str) -> std::io::Result<()> {
     let tmp = format!("{DATA_DIR}/libSceAmpr.sprx.tmp");
-    let r = std::fs::File::create(&tmp)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, b).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(0o777)))
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    r?;
+    sys::write_atomic(path, &tmp, b, Some(0o777), true)?;
     // ponytail: a failed mark leaves the file reading as hand-placed (never replaced until deleted).
     write_mark(version, b)
 }
@@ -1094,7 +1096,7 @@ fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>) -> HashMap<S
 
 /// An installed title's cache is never auto-removed: uninstalling would remove the real install.
 fn auto_removable(stamp: &serde_json::Value) -> bool {
-    stamp["kind"] != "installed"
+    stamp["kind"] != cache::STAMP_INSTALLED
 }
 
 /// After a full pass: timers, then the due titles unregistered as /api/delete does; the cache stays.
@@ -1113,10 +1115,12 @@ fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut M
         }
         let source = &missing[&tid];
         // A fake-installed PS4 package: its own remove (never the /system_ex/app path); a busy mount retries next pass.
-        if cache::stamp_kind(&tid).as_deref() == Some("ps4pkg") {
+        if cache::stamp_kind(&tid).as_deref() == Some(cache::STAMP_PS4PKG) {
             match ps4fake::remove(&tid, &running) {
                 Ok(()) => {
                     timers.removed.insert(tid.clone());
+                    // Its footprint is gone: a cache dir still there is walked again.
+                    state.forget_size(&tid);
                     log!("{tid}: source {source} missing for {} s, fake install removed", now.saturating_sub(timers.since[&tid]));
                     state.titles.lock().unwrap().remove(&tid);
                 }
@@ -1232,8 +1236,8 @@ fn main() {
     let (mut registered, mut failed) = (HashSet::new(), HashMap::new());
     // Auto-remove timers start after the first full pass: a drive not mounted yet looks missing.
     let (mut timers, mut full_pass, t0) = (MissingTimers::default(), false, std::time::Instant::now());
-    let mut total_at: Option<Instant> = None;
     shutdown::spawn(state.clone());
+    start::fast_start(&state);
     loop {
         if shutdown::stopping() {
             // Rest mode: missing timers restart at wake, so a drive slow to come back keeps its tiles.
@@ -1247,13 +1251,14 @@ fn main() {
         // A game runs: nothing touches its app0 or /system_ex mount; requests stay queued. A running
         // homebrew does not pause the loop. ponytail: polls every 2 s instead of a wake from the watcher.
         if state.game_running() {
-            // It may write into its cache (/app0).
-            CACHES_CHANGED.store(true, Ordering::SeqCst);
+            // It may write into its cache (/app0): its size is walked again after it exits.
+            soft::queue_sizes(&state);
             state.busy.store(false, Ordering::SeqCst);
             std::thread::sleep(Duration::from_secs(2));
             continue;
         }
         // Scanning off (until restart): mounts stay, requests stay queued; /api/scanning wakes the loop.
+        // ponytail: the soft drain and size recounts wait too, as the cache total did before.
         if state.scan_off.load(Ordering::SeqCst) {
             state.busy.store(false, Ordering::SeqCst);
             state.wait(Duration::from_secs(60));
@@ -1294,6 +1299,7 @@ fn main() {
         // A hand edit of fan_on in config.toml: start the fan thread (it stops by itself).
         fan::sync(&state);
         state.busy.store(true, Ordering::SeqCst);
+        *state.scan.lock().unwrap() = ("scan", 0, 0);
         let roots = storage::scan_roots(&s.scan_paths);
         let r = scan::scan(&roots, &s.exclude, &s.include, s.backports, s.stability_wait_secs, s.scan_depth, install::busy_tid().as_deref(), &|t| s.ng_installed(t));
         let scan_ms = pass.elapsed().as_millis();
@@ -1310,7 +1316,8 @@ fn main() {
         } else if !state.paused() && state.purge.swap(false, Ordering::SeqCst) {
             // paused, not game_running: purge() would empty a running homebrew's mounted cache too.
             PURGE_WAIT_LOGGED.store(false, Ordering::SeqCst);
-            CACHES_CHANGED.store(true, Ordering::SeqCst);
+            // Every size is unknown now: a rebuild or the drain sets it again.
+            state.cache_sizes.lock().unwrap().clear();
             let keep: Vec<String> = r.games.iter().map(|g| g.title_id.clone()).collect();
             let done = match cache::purge(&keep, &|| state.paused() || shutdown::stopping()) {
                 Ok(true) => {
@@ -1354,8 +1361,9 @@ fn main() {
             r.games.iter().filter(|g| cache::built_at(&g.title_id).is_some()).map(|g| g.title_id.clone()),
         );
         check_space(&state, &s);
-        let (mut full, mut staged) = (true, Vec::new());
-        for src in &r.games {
+        let (mut full, mut staged, process_at) = (true, Vec::new(), Instant::now());
+        for (i, src) in r.games.iter().enumerate() {
+            *state.scan.lock().unwrap() = ("scan", i, r.games.len());
             if state.game_running() {
                 log!("a game started; scan paused until it exits");
                 full = false;
@@ -1388,15 +1396,15 @@ fn main() {
             auto_remove(&state, &s, &r, &mut timers, t0.elapsed().as_secs());
         }
         full_pass |= full;
-        // Walks every cache file: only after a change, else once a minute (a /api/delete of a cache).
-        if CACHES_CHANGED.swap(false, Ordering::SeqCst) || total_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
-            *state.cache_total.lock().unwrap() = cache::total_size();
-            total_at = Some(Instant::now());
+        if full && !state.game_running() {
+            start::save_last_pass(&s, &r, &registered);
         }
+        // The soft pass and the cache sizes: a background drain, it takes `work` once this pass drops it.
+        soft::drain(&state);
         check_space(&state, &s);
         let pass_ms = pass.elapsed().as_millis();
         if pass_ms >= SLOW_PASS_MS {
-            log!("scan pass: {} games in {pass_ms} ms (scan {scan_ms} ms)", r.games.len());
+            log!("scan pass: {} games in {pass_ms} ms (scan {scan_ms} ms: {}; after scan {} ms)", r.games.len(), r.timing, process_at.elapsed().as_millis());
         }
         state.busy.store(false, Ordering::SeqCst);
         drop(work);

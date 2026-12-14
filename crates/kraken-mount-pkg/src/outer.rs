@@ -104,7 +104,7 @@ pub(crate) fn child<R: PRead>(
     while o + 16 <= limit {
         let name_len = le32(&block, o + 8) as usize;
         let ent_size = le32(&block, o + 12) as usize;
-        if ent_size == 0 || o + 16 + name_len > limit {
+        if ent_size < 16 + name_len || o + 16 + name_len > limit {
             break;
         }
         let ino = le32(&block, o) as usize;

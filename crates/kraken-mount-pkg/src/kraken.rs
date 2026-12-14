@@ -218,6 +218,9 @@ impl Kraken {
                 stored_len: stored_len as u32,
                 desc: Desc { even_len: f(14, 17) as u32 + 1, mode: f(32, 5) as u8 },
             });
+            if blocks.len() as u64 > ublocks + files as u64 {
+                return Err(corrupt("more blocks than the mount's size and file boundaries allow"));
+            }
             cursor = end;
             logical += len;
         }

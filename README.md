@@ -32,7 +32,7 @@ folders, images and fake-signed `.pkg` files.
   without kstuff, but fake-signed games need kstuff to start, and Kraken Mount shows a notification when one
   fails to start without it.
 - **Add games**: put each game in a scan root, or in a folder directly inside one (for example
-  `/data/homebrew/rpg/<game>`). Deeper folders are not scanned, and a drive root only takes games placed
+  `/data/homebrew/rpg/<game>`). By default deeper folders are not scanned (the Scan depth setting raises it), and a drive root only takes games placed
   directly in it:
   - internal SSD: `/data/homebrew`, `/data/etaHEN/games`
   - M.2 or extended drive (`/mnt/ext0`, `/mnt/ext1`): `homebrew`, `etaHEN/games` or the drive root

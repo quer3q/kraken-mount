@@ -560,7 +560,8 @@ fn render(s: &Settings) -> String {
                 let items: Vec<String> = s.image_sector.iter().map(|t| toml_quote(t)).collect();
                 out += &format!("image_sector = [{}]\n", items.join(", "));
             }
-            _ => out += &format!("{k} = {}\n", s.debug),
+            "debug" => out += &format!("{k} = {}\n", s.debug),
+            _ => {}
         }
     }
     out
@@ -616,8 +617,7 @@ pub fn save(s: &Settings) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = format!("{CONFIG_PATH}.tmp");
-    std::fs::write(&tmp, render(s))?;
-    std::fs::rename(&tmp, path)
+    crate::sys::write_atomic(path, &tmp, render(s).as_bytes(), None, false)
 }
 
 pub fn to_json(s: &Settings) -> Value {

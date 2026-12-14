@@ -20,7 +20,6 @@ pub struct Game {
     pub path: PathBuf,
     /// app.pkg's size, or the ext dir's du
     pub size: u64,
-    pub retail: bool,
 }
 
 /// An app.pkg head: `\x7FFIH` and a non-zero signed byte at 5 (debug packages carry 0).
@@ -155,7 +154,7 @@ pub fn list_in(root: &Path) -> Vec<Game> {
                     (tid.clone(), String::new())
                 }
             };
-            out.push(Game { title_id: tid, title_name, version, path: dir, size, retail: retail_of(&pkg) });
+            out.push(Game { title_id: tid, title_name, version, path: dir, size });
         }
     }
     out

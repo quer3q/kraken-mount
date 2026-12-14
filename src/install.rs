@@ -481,6 +481,12 @@ pub fn snapshot() -> (Option<Job>, Vec<Job>, Vec<(String, String)>) {
 /// The drive an eject is releasing: enqueue refuses its packages meanwhile.
 static EJECTING: Mutex<Option<String>> = Mutex::new(None);
 
+/// Whether `path` is under the drive an eject is releasing.
+pub fn ejecting(path: &Path) -> bool {
+    let p = format!("{}/", path.display());
+    EJECTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|d| p.starts_with(d.as_str()))
+}
+
 /// Ends the hold of `hold_drive` when dropped.
 pub struct DriveHold;
 
@@ -893,7 +899,7 @@ fn prepare_base(state: &State, tid: &str) -> Result<bool, String> {
     let new = !crate::installed::marked(tid);
     crate::installed::mark(tid).map_err(|e| format!("{}/{tid}: {e}", crate::installed::MARKERS))?;
     // A fake-installed PS4 title: the installer would write through our nullfs into the hold dir.
-    // The running job (busy_tid) keeps the scan from fake-installing it again. (Untested on a console: the real install over a fake one.)
+    // The running job (busy_tid) keeps the scan from fake-installing it again.
     if crate::ps4fake::registered(tid) || Path::new(crate::ps4fake::HOLD).join(tid).exists() {
         let running = state.running.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Err(err) = crate::ps4fake::remove(tid, &running) {

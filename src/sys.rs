@@ -140,13 +140,37 @@ fn toast_icon() -> bool {
         return true;
     }
     let tmp = format!("{TOAST_ICON}.{}.tmp", std::process::id());
-    let ok = std::fs::create_dir_all("/user/data/krakenmount").is_ok()
-        && std::fs::write(&tmp, &icon).is_ok()
-        && std::fs::rename(&tmp, TOAST_ICON).is_ok();
-    if !ok {
-        let _ = std::fs::remove_file(&tmp);
+    std::fs::create_dir_all("/user/data/krakenmount").is_ok() && write_atomic(TOAST_ICON, &tmp, &icon, None, false).is_ok()
+}
+
+/// `bytes` into `tmp`, then a rename over `path` (`tmp` on the same file system): a cut write never leaves half a file.
+/// `mode` is the file's mode (None: the create default 0666), `sync` an fsync before the rename. A failure removes `tmp`.
+pub fn write_atomic(
+    path: impl AsRef<std::path::Path>,
+    tmp: impl AsRef<std::path::Path>,
+    bytes: &[u8],
+    mode: Option<u32>,
+    sync: bool,
+) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let (path, tmp) = (path.as_ref(), tmp.as_ref());
+    let r = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(mode.unwrap_or(0o666))
+        .open(tmp)
+        // Set again: a leftover temp file keeps its old mode through open().
+        .and_then(|f| match mode {
+            Some(m) => f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(m)).map(|()| f),
+            None => Ok(f),
+        })
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| if sync { f.sync_all() } else { Ok(()) }))
+        .and_then(|()| std::fs::rename(tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(tmp);
     }
-    ok
+    r
 }
 
 /// A Unix time as `2000-01-01T12:00:00.000Z` (Howard Hinnant's days-to-civil).

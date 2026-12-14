@@ -36,6 +36,9 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
 | Path | What |
 |---|---|
 | `src/main.rs` | start-up, scan loop (pauses while a game runs), self copy |
+| `src/start.rs` | fast start: `last_pass.json`, the last pass's library shown and mounted before the first scan |
+| `src/soft.rs` | the soft pass: background drain of access walks and cache sizes |
+| `src/memo.rs` | `scan_memo.json`, the disk copy of the scan's read memos (probe, param, class, own ampr) |
 | `src/config.rs` | `/data/krakenmount/config.toml` settings |
 | `src/storage.rs` | drives and default scan roots |
 | `src/scan.rs` | game discovery, backports, duplicates (rank: installed, FPKG and PS4 fake install, zstd, LZ4, plain), patch/DLC packages, PS4 (`ps4`, `parse_sfo`, `read_game`, `Kind::Ps4Pkg`) |
@@ -74,7 +77,7 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
 - The main crate builds only for the PS5/FreeBSD target, so it has no `cargo test`; the pkg crate's tests run on
   the host (`cargo test -p kraken-mount-pkg --locked`, also in CI). For non-trivial logic in the main crate,
   copy the pure functions into a scratch file, compile with `rustc` on the host and assert on a fake
-  directory (done for the cache rebuild logic). UI script: extract the `<script>` and run `node --check`.
+  directory (done for the cache rebuild logic). UI script: extract both `<script>` blocks and run `node --check`.
 
 ## Rules
 
@@ -95,7 +98,7 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
   redirects, the fonts nullfs, a snd0info app.db write or the kstuff toast, and the UI shows no ng or PlayGo
   switch for them. They keep a cache with `.done` so the launch watcher marks them running. A fake-installed title
   (`Kind::Ps4Pkg`) gets nothing mounted in its sandbox and no `/system_ex/app` stack; no pfs/LVD mount code or probe for
-  PS4 packages, ever. Nothing PS4 is confirmed until it runs on a console: say so in comments and reports.
+  PS4 packages, ever.
 - Licenses: a dependency added or bumped in `Cargo.lock` gets its license text in `THIRD_PARTY_NOTICES`.
 - Style: smallest correct diff, no new dependencies (approved exceptions: `qrcode`, no default features, for `GET /api/qr` as in ps5-dump-forge; `ps5-dump-forge-pfs` and
   `ps5upload-fpkg` from ps5-dump-forge, pinned by git rev, for the image readers), `ponytail:` comment on deliberate shortcuts and

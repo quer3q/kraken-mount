@@ -427,9 +427,8 @@ impl Session {
             srcs.push(fakelib);
         }
         // Folder and pkg games carry their backport in /app0 already (register.rs unionfs, the cache).
-        let installed = crate::cache::stamp_kind(tid).as_deref() == Some("installed");
-        // PS4 titles (untested on a console): no NSFS redirects, no kstuff verdict (`title_of` is
-        // unverified for PS4 processes), no fonts nullfs (mount_fonts); the session still holds `running`.
+        let installed = crate::cache::stamp_kind(tid).as_deref() == Some(crate::cache::STAMP_INSTALLED);
+        // PS4 titles: no NSFS redirects, no kstuff verdict, no fonts nullfs (mount_fonts); the session still holds `running`.
         let ps4 = crate::scan::ps4(tid);
         let backport = (installed && !ps4).then(|| Want { backport: crate::cache::stamp_backport(tid), hide_ampr: crate::cache::ng_dropped(tid) })
             .filter(|w| w.backport.is_some() || w.hide_ampr);
@@ -548,8 +547,8 @@ impl Session {
     /// SMP mount_sandbox_directory: nullfs of /data and every mounted /mnt/usbN, /mnt/extN in the
     /// sandbox (ng needs /data; the sandbox has none), then the fonts, writable /app0, /app0/kraken.
     fn mount_data(&mut self, lib: &str) {
-        // A fake-installed PS4 title (untested on a console): nothing is mounted in its sandbox, the session only tracks the process.
-        if crate::cache::stamp_kind(&self.tid).as_deref() == Some("ps4pkg") {
+        // A fake-installed PS4 title: nothing is mounted in its sandbox, the session only tracks the process.
+        if crate::cache::stamp_kind(&self.tid).as_deref() == Some(crate::cache::STAMP_PS4PKG) {
             return;
         }
         let root = sandbox_dir(lib);
@@ -558,14 +557,15 @@ impl Session {
         // Rest mode: none now; the drive sync after it mounts them (they stay out of `drives`).
         for (from, fsid) in drive_volumes().unwrap_or_default().into_iter().filter(|_| !crate::shutdown::sleeping()) {
             // A failed alias stays out of `drives`, so sync_drives tries it again.
-            if self.mount_dir(&format!("{root}{from}"), &from, drive_flags(&self.tid)) {
+            // Read-write for every title, as SMP: a homebrew writes its own files on its drive (#171).
+            if self.mount_dir(&format!("{root}{from}"), &from, 0) {
                 drives.push((from, fsid, false));
             }
         }
         self.drives = Some(drives);
         self.mount_fonts(lib);
         // An installed title: /app0 stays the system's, no /app0/kraken.
-        if crate::cache::stamp_kind(&self.tid).as_deref() == Some("installed") {
+        if crate::cache::stamp_kind(&self.tid).as_deref() == Some(crate::cache::STAMP_INSTALLED) {
             return;
         }
         // Writable /app0, then the pkg's folder at /app0/kraken (ng finds the .pkg there).
@@ -725,7 +725,7 @@ impl Session {
                     continue;
                 }
                 tlog!("{} drive {alias} plugged during the game", self.tid);
-                if self.mount_dir(&format!("{root}{alias}"), alias, drive_flags(&self.tid)) {
+                if self.mount_dir(&format!("{root}{alias}"), alias, 0) {
                     self.drive_tries.retain(|a| a != alias);
                     drives.push((alias.clone(), *fsid, false));
                 } else {
@@ -882,11 +882,6 @@ impl Session {
             }
         }
     }
-}
-
-/// Games (CUSA/PPSA) get the sandbox USB/ext aliases read-only (ng reads nothing there); homebrew rw.
-fn drive_flags(tid: &str) -> i32 {
-    if crate::scan::homebrew(tid) { 0 } else { libc::MNT_RDONLY as i32 }
 }
 
 /// The dirs of `made` at or above `gone`, minus any still above a `mounted` path; deepest first.
@@ -1068,10 +1063,13 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
         w.poll_drives();
         w.poll_kstuff();
         w.poll_cleanups();
-        w.poll_sleep();
         w.publish();
+        w.poll_sleep();
     }
 }
+
+/// Titles whose session ended since `soft::queue_sizes` last took them.
+pub static EXITED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 impl Watcher {
     fn titles(&self) -> HashSet<String> {
@@ -1083,6 +1081,8 @@ impl Watcher {
     fn publish(&self) {
         let now: HashSet<String> = self.sessions.values().filter(|s| !s.stale()).map(|s| s.tid.clone()).collect();
         let mut r = self.running.lock().unwrap();
+        // A session that ended wrote into its cache: its size is walked again (`soft::queue_sizes`).
+        EXITED.lock().unwrap().extend(r.difference(&now).cloned());
         if *r != now {
             tlog!("running: {:?}", now);
             *r = now;
@@ -1115,7 +1115,7 @@ impl Watcher {
             }
             // Ours only: from == the alias itself (ShellCore's own /data is from /user/data).
             let root = format!("{SANDBOX_ROOT}/{name}");
-            for from in std::iter::once("/data".to_string()).chain(crate::storage::mounted_aliases()) {
+            for from in crate::storage::mount_points() {
                 let path = format!("{root}{from}");
                 for m in all.iter().filter(|m| m.on == path && m.fstype == "nullfs" && m.from == from) {
                     s.data.push((path.clone(), m.fsid));
@@ -1129,7 +1129,7 @@ impl Watcher {
             // Our writable /app0 before /app0/kraken (data unmounts last-in first). Not for an
             // installed title: its /app0 can be the system's own rw nullfs.
             let (path, from) = (format!("{root}/app0"), format!("/system_ex/app/{tid}"));
-            if titles.contains(&tid) && !matches!(crate::cache::stamp_kind(&tid).as_deref(), Some("installed" | "ps4pkg")) {
+            if titles.contains(&tid) && !matches!(crate::cache::stamp_kind(&tid).as_deref(), Some(crate::cache::STAMP_INSTALLED | crate::cache::STAMP_PS4PKG)) {
                 for m in all.iter().filter(|m| m.on == path && m.fstype == "nullfs" && m.from == from && !m.rdonly) {
                     s.data.push((path.clone(), m.fsid));
                 }

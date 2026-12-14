@@ -666,7 +666,7 @@ fn register_inner(title_id: &str, app0: &Path, sce_sys: &Path, backport: Option<
 /// `set_snd0info` on its own thread after `delay_ms`, so a busy app.db (up to 3 s) does not hold
 /// the caller (scan thread, launch watcher); APP_DB_LOCK still serializes the writes.
 pub fn spawn_snd0info(title_id: &str, delay_ms: u64) {
-    // No app.db write for a PS4 title: ps4mount reports outside app.db writes flagged the database (untested here).
+    // No app.db write for a PS4 title: ps4mount reports outside app.db writes flagged the database.
     if crate::scan::ps4(title_id) {
         return;
     }
@@ -682,13 +682,8 @@ pub fn spawn_snd0info(title_id: &str, delay_ms: u64) {
 /// Ok when the title looks Kraken-staged; Err(path) when it shows a real install: /user/app/<TID>/app.pkg, an M.2 copy,
 /// or no staged sce_sys/param.json. ponytail: layout heuristic, not an app.db lookup.
 pub fn is_ours(title_id: &str) -> Result<(), PathBuf> {
-    is_ours_in(Path::new("/"), title_id)
-}
-
-/// `is_ours` under `root` (a fake tree in tests).
-fn is_ours_in(root: &Path, title_id: &str) -> Result<(), PathBuf> {
-    let app = root.join("user/app").join(title_id);
-    if let Some(p) = crate::installed::copy_in(root, title_id) {
+    let app = Path::new("/user/app").join(title_id);
+    if let Some(p) = crate::installed::copy_in(Path::new("/"), title_id) {
         return Err(p);
     }
     if !["param.json", "param.sfo"].iter().any(|f| app.join("sce_sys").join(f).is_file()) {
@@ -851,16 +846,19 @@ pub fn is_registered(title_id: &str) -> bool {
 
 /// `is_registered` without the staged files: a PS4 fake install (ps4fake.rs) has none.
 pub fn in_app_db(title_id: &str) -> bool {
+    app_db_has(title_id).unwrap_or_else(|e| {
+        log!("{title_id}: {e}; read as not in app.db");
+        false
+    })
+}
+
+/// `in_app_db`, but an unreadable app.db (query and byte read both failed) is an Err, not "absent".
+pub fn app_db_has(title_id: &str) -> io::Result<bool> {
     if let Some(ids) = db_title_ids() {
-        return ids.contains(title_id);
+        return Ok(ids.contains(title_id));
     }
-    match fs::read(APP_DB) {
-        Ok(db) => db.windows(title_id.len()).any(|w| w == title_id.as_bytes()),
-        Err(e) => {
-            log!("{title_id}: read {APP_DB}: {e}; registering again");
-            false
-        }
-    }
+    let db = fs::read(APP_DB).map_err(|e| io::Error::new(e.kind(), format!("read {APP_DB}: {e}")))?;
+    Ok(db.windows(title_id.len()).any(|w| w == title_id.as_bytes()))
 }
 
 /// The two staged files of a registration (/user/app/<TID>/sce_sys/param.json and

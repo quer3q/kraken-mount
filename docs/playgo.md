@@ -87,4 +87,3 @@ emulator (dlc_emu).
 
 - Only `eboot.bin` is checked. A PlayGo import that sits only in another prx module is missed.
 - An encrypted `eboot.bin` never matches, so such a game gets no stub.
-- pgo_stub has not been tested on every title.

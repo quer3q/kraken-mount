@@ -53,12 +53,10 @@ const PAK_PAYLOAD_CRC_AT: usize = 112;
 const PAK_HEADER_CRC_AT: usize = 116;
 const ENDIAN_MARKER: u32 = 0x0102_0304;
 const FILE_PACKED: u32 = 1;
-const FILE_STREAMING: u32 = 4;
 const CHUNK_RAW: u32 = 0;
 /// ng/KRAKEN.md: codec 2, location = offset (40 bits) | even_len << 40 | mode << 59.
 const CHUNK_KRAKEN: u32 = 2;
 const CHUNK_KRAKEN_FULL: u8 = 0x10;
-const CHUNK_STREAMING: u8 = 2;
 const CHUNK_PAGE_CONTAINED: u8 = 4;
 const CHUNK_PAGE_ALIGNED: u8 = 8;
 const PACK_IO_PAGE_LAYOUT: u32 = 2;
@@ -376,8 +374,7 @@ fn check_path(rel: &str) -> Result<()> {
 
 fn write_atomic(dir: &Path, name: &str, data: &[u8]) -> Result<()> {
     let tmp = dir.join(format!("{name}.tmp"));
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, dir.join(name))
+    crate::sys::write_atomic(dir.join(name), &tmp, data, None, false)
 }
 
 /// Writes both index files into `dir` (the game's cache dir, /app0). `pkg` bounds the volume size; its mtime goes in every record.

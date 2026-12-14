@@ -74,6 +74,85 @@ pub struct ScanResult {
     pub unstable: Vec<(PathBuf, Option<String>)>,
     /// Patch and DLC .pkg files in the scan roots (same candidates, exclusions and stability wait).
     pub packages: Vec<Package>,
+    /// Where the scan's time went, for the slow-pass log line.
+    pub timing: String,
+}
+
+impl Kind {
+    /// Every kind; `Source::from_json` searches it, so a new variant added here is read back.
+    pub const ALL: [Kind; 6] = [Kind::Pkg, Kind::Folder(Packing::Plain), Kind::Folder(Packing::Zstd), Kind::Folder(Packing::Lz4),
+        Kind::Installed, Kind::Ps4Pkg];
+}
+
+/// The Source JSON's kind name (last_pass.json, scan_memo.json); cache.rs `kind_name` derives the stamp's from it.
+pub fn kind_str(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Pkg => "pkg",
+        Kind::Folder(Packing::Plain) => "plain",
+        Kind::Folder(Packing::Zstd) => "zstd",
+        Kind::Folder(Packing::Lz4) => "lz4",
+        Kind::Installed => "installed",
+        Kind::Ps4Pkg => "ps4pkg",
+    }
+}
+
+fn pkg_kind_str(kind: PkgKind) -> &'static str {
+    match kind {
+        PkgKind::Base => "base",
+        PkgKind::Patch => "patch",
+        PkgKind::Dlc => "dlc",
+    }
+}
+
+fn pkg_kind_of(s: &str) -> Option<PkgKind> {
+    [PkgKind::Base, PkgKind::Patch, PkgKind::Dlc].into_iter().find(|k| pkg_kind_str(*k) == s)
+}
+
+impl Source {
+    /// For the last-pass snapshot (main.rs); `from_json` reads it back.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "path": self.path.to_str(), "kind": kind_str(self.kind), "tid": self.title_id, "name": self.title_name,
+            "version": self.version, "drive": self.drive, "size": self.size,
+            "backport": self.backport.as_ref().map(|p| p.to_str()), "image": self.image.as_ref().map(|p| p.to_str()),
+        })
+    }
+
+    /// None for anything `to_json` did not write (a non-UTF-8 path included): the entry is dropped.
+    pub fn from_json(v: &serde_json::Value) -> Option<Source> {
+        // null = None; any other non-string is a bad entry.
+        let opt = |k: &str| match &v[k] {
+            serde_json::Value::Null => Some(None),
+            p => p.as_str().map(|p| Some(PathBuf::from(p))),
+        };
+        let kind = v["kind"].as_str()?;
+        Some(Source {
+            path: PathBuf::from(v["path"].as_str()?),
+            kind: Kind::ALL.into_iter().find(|k| kind_str(*k) == kind)?,
+            title_id: v["tid"].as_str().filter(|t| valid_tid(t))?.to_owned(),
+            title_name: v["name"].as_str()?.to_owned(), version: v["version"].as_str()?.to_owned(),
+            drive: v["drive"].as_str()?.to_owned(), size: v["size"].as_u64()?,
+            backport: opt("backport")?, image: opt("image")?,
+        })
+    }
+}
+
+impl Package {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "path": self.path.to_str(), "kind": pkg_kind_str(self.kind), "cid": self.content_id, "tid": self.title_id,
+            "name": self.title_name, "version": self.version, "size": self.size, "drive": self.drive,
+        })
+    }
+
+    pub fn from_json(v: &serde_json::Value) -> Option<Package> {
+        Some(Package {
+            path: PathBuf::from(v["path"].as_str()?), kind: pkg_kind_of(v["kind"].as_str()?)?,
+            content_id: v["cid"].as_str()?.to_owned(), title_id: v["tid"].as_str()?.to_owned(),
+            title_name: v["name"].as_str()?.to_owned(), version: v["version"].as_str()?.to_owned(),
+            size: v["size"].as_u64()?, drive: v["drive"].as_str()?.to_owned(),
+        })
+    }
 }
 
 /// Seconds since the youngest max(mtime, ctime) of `paths` when under `wait` (SMP sm_stability.c); None = stable.
@@ -81,6 +160,20 @@ pub struct ScanResult {
 /// `still_written`, or 0 while a Files job writes at `path` (the mtime check is off at wait 0).
 fn in_flight(probe: &[PathBuf], path: &Path, wait: u64) -> Option<u64> {
     still_written(probe, wait).or_else(|| crate::files::writing(path).then_some(0))
+}
+
+/// The paths a game folder's stability check looks at.
+fn folder_probe(path: &Path, param: &Path) -> [PathBuf; 5] {
+    [path.to_path_buf(), param.parent().unwrap_or(path).to_path_buf(), param.to_path_buf(), path.join("eboot.bin"),
+        ci_path(path, "sce_sys/param.sfo")]
+}
+
+/// The scan's check for a source still being copied (stability wait, a Files job), for fast start.
+pub fn source_in_flight(origin: &Path, wait: u64) -> bool {
+    match game_param(origin).filter(|_| origin.is_dir() && !is_backports(origin)) {
+        Some(param) => in_flight(&folder_probe(origin, &param), origin, wait).is_some(),
+        None => in_flight(&[origin.to_path_buf()], origin, wait).is_some(),
+    }
 }
 
 pub fn still_written(paths: &[PathBuf], wait: u64) -> Option<u64> {
@@ -121,7 +214,17 @@ fn pkg_param(path: &Path, size: u64, mtime: SystemTime) -> PkgParam {
             return result.clone();
         }
     }
+    let st = crate::memo::stamp(size, mtime);
+    if let Some(p) = crate::memo::get("param", path, st).and_then(|v| <[String; 3]>::try_from(crate::memo::strs(&v, 3)?).ok()) {
+        let [tid, name, version] = p;
+        memo.insert(path.to_path_buf(), (size, mtime, Ok((tid.clone(), name.clone(), version.clone()))));
+        return Ok((tid, name, version));
+    }
     let result = crate::cache::peek_pkg(path);
+    // ponytail: only a good read goes to the disk memo; a bad package is read again once per start.
+    if let Ok((tid, name, version)) = &result {
+        crate::memo::put("param", path, st, serde_json::json!([tid, name, version]));
+    }
     // Only deterministic results are memoized; a transient I/O error (USB waking up) retries next scan.
     let deterministic = match &result {
         Ok(_) => true,
@@ -149,6 +252,11 @@ pub fn own_ampr(pkg: &Path) -> Option<bool> {
             return Some(*r);
         }
     }
+    let st = crate::memo::stamp(m.len(), mtime);
+    if let Some(r) = crate::memo::get("ampr", pkg, st).and_then(|v| v.as_bool()) {
+        memo.lock().unwrap_or_else(|e| e.into_inner()).insert(pkg.to_path_buf(), (m.len(), mtime, r));
+        return Some(r);
+    }
     // Parsed without the lock: own_ampr_known (each /api/state poll) never waits on it.
     let r = match crate::cache::pkg_own_ampr(pkg) {
         Ok(r) => r,
@@ -158,6 +266,7 @@ pub fn own_ampr(pkg: &Path) -> Option<bool> {
             return None;
         }
     };
+    crate::memo::put("ampr", pkg, st, r.into());
     if r {
         log!("{}: carries its own libSceAmpr.sprx in fakelib: always runs through ampr-emu-ng", pkg.display());
     }
@@ -240,6 +349,11 @@ fn cnt_id(name: &str) -> Option<u32> {
 /// `sce_sys/<name>` of a PS4 package, a clear entry of its CNT table found by the names table;
 /// None when absent, protected or over 32 MiB.
 pub fn cnt_file(path: &Path, name: &str) -> Option<Vec<u8>> {
+    cnt_file_capped(path, name, 32 << 20)
+}
+
+/// `cnt_file` with the size cap as a parameter (`max` bytes).
+pub fn cnt_file_capped(path: &Path, name: &str, max: u32) -> Option<Vec<u8>> {
     use std::os::unix::fs::FileExt;
     let f = fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
@@ -276,7 +390,14 @@ pub fn cnt_file(path: &Path, name: &str) -> Option<Vec<u8>> {
     };
     // flags1 bit 31: an encrypted entry (licence, keys); icons and pictures are clear.
     entries.chunks_exact(0x20).find(pick).filter(|e| be32(e, 8).is_some_and(|fl| fl & 0x8000_0000 == 0))
-        .and_then(|e| read(e, 32 << 20))
+        .and_then(|e| {
+            let length = be32(e, 0x14)?;
+            if length > max {
+                log!("{}: sce_sys/{name}: {length} bytes is over the {max} byte cap; skipped", path.display());
+                return None;
+            }
+            read(e, max)
+        })
 }
 
 /// SMP sm_pkg_is_media_remaster: content type 0x26 with both remaster flags.
@@ -319,13 +440,15 @@ pub fn classify(cnt: &[u8], delta: bool, category: &str) -> Option<(PkgKind, Str
 }
 
 /// A string value (format 0x0004 or 0x0204) of a param.sfo (SMP parse_sfo); None when absent.
-fn sfo_string(data: &[u8], key: &str) -> Option<String> {
+pub(crate) fn sfo_string(data: &[u8], key: &str) -> Option<String> {
     let le32 = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
     if data.get(..4)? != b"\0PSF" {
         return None;
     }
     let (keys, values, count) = (le32(8)?, le32(12)?, le32(16)?);
-    let cstr = |b: &[u8]| b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())].to_vec();
+    fn cstr(b: &[u8]) -> &[u8] {
+        &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
+    }
     for e in (0..count.min(data.len().saturating_sub(20) / 16)).map(|i| 20 + i * 16) {
         let key_rel = u16::from_le_bytes([data[e], data[e + 1]]) as usize;
         let format = u16::from_le_bytes([data[e + 2], data[e + 3]]);
@@ -335,7 +458,7 @@ fn sfo_string(data: &[u8], key: &str) -> Option<String> {
             continue;
         }
         let value = data.get(values.saturating_add(value_rel)..).and_then(|v| v.get(..length));
-        return value.map(|v| String::from_utf8_lossy(&cstr(v)).into_owned());
+        return value.map(|v| String::from_utf8_lossy(cstr(v)).into_owned());
     }
     None
 }
@@ -344,6 +467,15 @@ fn sfo_string(data: &[u8], key: &str) -> Option<String> {
 type PkgClass = (PkgKind, String, String, String, String);
 type ClassMemo = HashMap<PathBuf, (u64, SystemTime, Option<PkgClass>)>;
 static CLASS_MEMO: OnceLock<Mutex<ClassMemo>> = OnceLock::new();
+
+/// A disk memo value of `pkg_class`: null is "no class"; None for any other shape (a cold read).
+fn class_of(v: &serde_json::Value) -> Option<Option<PkgClass>> {
+    if v.is_null() {
+        return Some(None);
+    }
+    let [kind, cid, tid, name, version] = <[String; 5]>::try_from(crate::memo::strs(v, 5)?).ok()?;
+    Some(Some((pkg_kind_of(&kind)?, cid, tid, name, version)))
+}
 
 /// `read_class`, memoized per (size, mtime) as `pkg_param`; an I/O error is not memoized and
 /// gives None this pass (the FPKG path then reports it).
@@ -355,8 +487,15 @@ fn pkg_class(path: &Path, size: u64, mtime: SystemTime) -> Option<PkgClass> {
             return class.clone();
         }
     }
+    let st = crate::memo::stamp(size, mtime);
+    if let Some(class) = crate::memo::get("class", path, st).and_then(|v| class_of(&v)) {
+        memo.insert(path.to_path_buf(), (size, mtime, class.clone()));
+        return class;
+    }
     match read_class(path) {
         Ok(class) => {
+            let v = class.as_ref().map(|c| serde_json::json!([pkg_kind_str(c.0), c.1, c.2, c.3, c.4]));
+            crate::memo::put("class", path, st, v.unwrap_or_default());
             memo.insert(path.to_path_buf(), (size, mtime, class.clone()));
             class
         }
@@ -542,9 +681,18 @@ fn scan_error(result: &mut ScanResult, path: PathBuf, error: impl std::fmt::Disp
 /// A `nested` source never beats a holder: an old copy in a subfolder cannot take over a game running from a root.
 fn claim<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Option<T>>,
             duplicates: &mut Vec<T>, tid: &str, rank: u8, nested: bool, source: Option<T>) {
+    claim_with(seen, games, duplicates, tid, rank, nested, source, |_, _| false)
+}
+
+/// `claim` where `better(new, holder)` breaks an equal-rank tie for the new source (never for a nested one).
+#[allow(clippy::too_many_arguments)]
+fn claim_with<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Option<T>>,
+                 duplicates: &mut Vec<T>, tid: &str, rank: u8, nested: bool, source: Option<T>,
+                 better: impl Fn(&T, &T) -> bool) {
     match seen.get(tid) {
         Some(_) if nested => duplicates.extend(source),
-        Some(&(held, _)) if rank >= held => duplicates.extend(source),
+        Some(&(held, slot)) if rank > held || (rank == held && !slot.zip(source.as_ref())
+            .is_some_and(|(i, s)| games[i].as_ref().is_some_and(|h| better(s, h)))) => duplicates.extend(source),
         held => {
             if let Some(&(_, Some(i))) = held {
                 duplicates.extend(games[i].take());
@@ -555,6 +703,22 @@ fn claim<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Opt
             });
             seen.insert(tid.to_string(), (rank, slot));
         }
+    }
+}
+
+/// A PS4 APP_VER `MM.mm` as (major, minor), numeric: "1.5" and "01.05" are equal; None when unparsable.
+fn ps4_ver(v: &str) -> Option<(u32, u32)> {
+    let (a, b) = v.trim().split_once('.')?;
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+
+/// Tie rule of two fake-installable PS4 packages of one title: the higher version wins, an unparsable one loses
+/// to a parsable one, equal keeps scan order.
+fn ps4_newer(new: &str, held: &str) -> bool {
+    match (ps4_ver(new), ps4_ver(held)) {
+        (Some(n), Some(h)) => n > h,
+        (Some(_), None) => true,
+        _ => false,
     }
 }
 
@@ -683,7 +847,14 @@ fn include_below(path: &Path, include: &[String]) -> bool {
 /// `installing` is reserved with no source (`claim_installed`). Patch/DLC .pkg go to `packages`, never `games` or `errors`.
 #[allow(clippy::too_many_arguments)]
 pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
-    let mut result = ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), packages: Vec::new() };
+    let mut result = ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), packages: Vec::new(), timing: String::new() };
+    // Milliseconds per phase: installed games, listing and stats, images, packages, folders.
+    let (mut ms, mut at, mut slot) = ([0u128; 5], std::time::Instant::now(), 0usize);
+    let mut lap = move |next: usize| {
+        ms[slot] += at.elapsed().as_millis();
+        (at, slot) = (std::time::Instant::now(), next);
+        ms
+    };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being
     // copied or the title is being installed).
     let mut seen: HashMap<String, (u8, Option<usize>)> = HashMap::new();
@@ -699,7 +870,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
             // (ng pkg mode, see installed_pkg); retail and extended-storage installs stay native.
             // An unreadable header keeps the last build's kind (no rebuild flip-flop).
             let app_pkg = g.path.join("app.pkg");
-            let last_pkg = || crate::cache::stamp_kind(&g.title_id).as_deref() == Some("pkg");
+            let last_pkg = || crate::cache::stamp_kind(&g.title_id).as_deref() == Some(crate::cache::STAMP_PKG);
             let debug = g.path.starts_with("/user/app") && crate::installed::debug_of(&app_pkg).unwrap_or_else(last_pkg);
             // Read whatever ampr_installed says: the web's ng_forced and /api/ng refusal use its memo.
             let own = debug && own_ampr(&app_pkg).unwrap_or_else(last_pkg);
@@ -714,6 +885,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
         })
         .collect();
     claim_installed(&mut seen, &mut games, &mut result.duplicates, installing, installed);
+    lap(1);
     let cached = cached_sources();
     // Every root's own entries first, in root order, then the nested ones: a nested copy never
     // beats a source found directly in a root (claim).
@@ -726,6 +898,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
     }
     order.extend(later);
     for (root, mut path, nested) in order {
+        lap(1);
         let metadata = match fs::metadata(&path) {
             Ok(metadata) => metadata,
             Err(e) => {
@@ -733,6 +906,8 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                 continue;
             }
         };
+        let is_pkg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkg"));
+        lap(if !metadata.is_file() { 4 } else if crate::image::is_image(&path) { 2 } else if is_pkg { 3 } else { 4 });
         let mut image = None;
         let (kind, size, param) = if metadata.is_file() && crate::image::is_image(&path) {
             // Before attaching: a half-copied image is not mounted (a Files job writing it counts: with stability_wait 0 the mtime check is off).
@@ -814,7 +989,8 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                     path, kind, content_id, title_id, title_name, version,
                 });
                 if let Some(src) = game {
-                    claim(&mut seen, &mut games, &mut result.duplicates, &src.title_id.clone(), rank(src.kind), nested, Some(src));
+                    claim_with(&mut seen, &mut games, &mut result.duplicates, &src.title_id.clone(), rank(src.kind), nested, Some(src),
+                        |n, h| n.kind == Kind::Ps4Pkg && h.kind == Kind::Ps4Pkg && ps4_newer(&n.version, &h.version));
                 }
                 continue;
             }
@@ -826,9 +1002,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
         } else if let Some(param) = (metadata.is_dir() && !is_backports(&path)).then(|| game_param(&path)).flatten() {
             // ponytail: only the folder itself, sce_sys/, its param.json and eboot.bin are checked, so
             // a big file deep inside can still be in flight; a full walk per pass costs too much on USB.
-            let probe = [path.clone(), param.parent().unwrap_or(&path).to_path_buf(), param.clone(), path.join("eboot.bin"),
-                ci_path(&path, "sce_sys/param.sfo")];
-            let age = in_flight(&probe, &path, stability_wait);
+            let age = in_flight(&folder_probe(&path, &param), &path, stability_wait);
             if let Some(age) = age {
                 // A param.json mid-copy does not parse: the title id of an earlier cache of this path.
                 let tid = read_game(&path).ok().map(|(tid, _, _)| tid)
@@ -874,6 +1048,9 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
         let unstable: HashSet<&PathBuf> = result.unstable.iter().map(|(p, _)| p).collect();
         logged.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| unstable.contains(p));
     }
+    crate::memo::save();
+    let ms = lap(0);
+    result.timing = format!("installed {}, list {}, images {}, packages {}, folders {}", ms[0], ms[1], ms[2], ms[3], ms[4]);
     result
 }
 

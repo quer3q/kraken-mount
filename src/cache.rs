@@ -262,7 +262,7 @@ fn remove_created(dir: &Path, before: &HashSet<PathBuf>) {
 /// The .pkg of a built pkg cache (its `.done` stamp's "source"), else None.
 pub fn pkg_source(tid: &str) -> Option<String> {
     let stamp: serde_json::Value = serde_json::from_slice(&fs::read(dir(tid).join(DONE)).ok()?).ok()?;
-    if stamp["kind"] != "pkg" && stamp["kind"] != "ps4pkg" {
+    if stamp["kind"] != STAMP_PKG && stamp["kind"] != STAMP_PS4PKG {
         return None;
     }
     Some(stamp["source"].as_str()?.to_string())
@@ -306,11 +306,7 @@ pub fn du(path: &Path) -> u64 {
 
 /// A PS4 fake install also counts the install files it wrote (ps4fake::footprint).
 pub fn size(tid: &str) -> u64 {
-    du(&dir(tid)) + if stamp_kind(tid).as_deref() == Some("ps4pkg") { crate::ps4fake::footprint(tid) } else { 0 }
-}
-
-pub fn total_size() -> u64 {
-    du(Path::new(CACHES)) + crate::ps4fake::footprints()
+    du(&dir(tid)) + if stamp_kind(tid).as_deref() == Some(STAMP_PS4PKG) { crate::ps4fake::footprint(tid) } else { 0 }
 }
 
 /// Deletes caches/<TID> not in `keep`; empties the kept ones so they rebuild. `stop` is asked
@@ -332,7 +328,7 @@ pub fn purge(keep: &[String], stop: &dyn Fn() -> bool) -> Result<bool> {
             // (that stack is the system's; one installed::list skips can miss from `keep`). ponytail: a layer of ours left over it goes with main's drop_old_mount.
             // An install run through ng: its stamp's source is /user/app/.../app.pkg (maybe briefly gone).
             let installed = crate::installed::copy_in(Path::new("/"), &name).is_some()
-                || stamp_kind(&name).as_deref() == Some("installed")
+                || stamp_kind(&name).as_deref() == Some(STAMP_INSTALLED)
                 || stamp_source(&name).is_some_and(|p| Path::new(&p).starts_with("/user/app"));
             if installed {
                 // An install run through ng has our cache nullfs on top: that layer only, else the cache stays.
@@ -341,7 +337,7 @@ pub fn purge(keep: &[String], stop: &dyn Fn() -> bool) -> Result<bool> {
                     continue;
                 }
                 log!("{name}: purge: installed, the system's /system_ex/app/{name} left mounted; deleting {}", path.display());
-            } else if let Err(err) = if stamp_kind(&name).as_deref() == Some("ps4pkg") {
+            } else if let Err(err) = if stamp_kind(&name).as_deref() == Some(STAMP_PS4PKG) {
                 // A fake install has no /system_ex/app stack; its registration stays, as a folder title's does.
                 crate::ps4fake::unmount(&name, &Default::default())
             } else {
@@ -648,13 +644,16 @@ pub fn stamp(src: &Source, _s: &Settings) -> serde_json::Value {
     })
 }
 
-/// The stamp's "kind".
+/// The stamp's "kind" names (the strings are on consoles' `.done` files: never change them).
+pub const STAMP_PKG: &str = "pkg";
+pub const STAMP_INSTALLED: &str = "installed";
+pub const STAMP_PS4PKG: &str = "ps4pkg";
+
+/// The stamp's "kind": the Source JSON name, but every folder packing is "folder".
 fn kind_name(kind: Kind) -> &'static str {
     match kind {
-        Kind::Pkg => "pkg",
         Kind::Folder(_) => "folder",
-        Kind::Installed => "installed",
-        Kind::Ps4Pkg => "ps4pkg",
+        k => crate::scan::kind_str(k),
     }
 }
 
@@ -930,12 +929,6 @@ fn ng_version(data: &[u8]) -> Option<&str> {
     })
 }
 
-/// Whether the game's own ng is newer than ours (crate::newer): `game` must be an ampr-emu-ng, an
-/// `ours` without identity is older than any.
-fn game_ng_newer(game: Option<&str>, ours: Option<&str>) -> bool {
-    crate::newer(game, ours)
-}
-
 /// Whether to keep the game's or backport's libSceAmpr.sprx over AMPR_DIR's: only an ng strictly newer than AMPR_DIR's (logged).
 /// ponytail: a hand-placed ampr build in AMPR_DIR also loses to a newer game copy.
 fn keep_game_ng(tid: &str, fakelib: &Path) -> bool {
@@ -944,7 +937,7 @@ fn keep_game_ng(tid: &str, fakelib: &Path) -> bool {
     };
     let v = |p: &Path| fs::read(p).ok().and_then(|d| ng_version(&d).map(str::to_owned));
     let (g, o) = (v(&game), v(&ours));
-    let keep = game_ng_newer(g.as_deref(), o.as_deref());
+    let keep = crate::newer(g.as_deref(), o.as_deref());
     if keep {
         let fmt = |v: &Option<String>| v.clone().unwrap_or_else(|| "an unknown build".into());
         log!("{tid}: fakelib: kept the game's ampr-emu-ng {} (newer than {})", fmt(&g), fmt(&o));
@@ -1185,7 +1178,7 @@ fn wants_playgo_memo(src: &Source, had: &serde_json::Value, state: &mut serde_js
 /// `pkg_id` against the package now. `id` reads the id (None: unreadable); `old_exists`: the old source path still exists.
 /// Same id, other path, old one gone = Moved; the old one still there = a copy (Stale: placed again for this path).
 fn ps4pkg_fresh(old: &serde_json::Value, new: &serde_json::Value, old_exists: bool, id: impl FnOnce() -> Option<String>) -> Fresh {
-    if old["kind"] != "ps4pkg" || old.get("v") != new.get("v") {
+    if old["kind"] != STAMP_PS4PKG || old.get("v") != new.get("v") {
         return Fresh::Stale("cache layout or kind changed".into());
     }
     // An unreadable package (a USB hiccup) is not a changed one: Stale would uninstall it.

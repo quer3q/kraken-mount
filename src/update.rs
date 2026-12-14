@@ -67,7 +67,7 @@ pub fn install(version: &str, paused: &dyn Fn() -> bool, pass_idle: &dyn Fn() ->
         return Err((400, format!("{version} is not the newer release found at start")));
     };
     if paused() {
-        return Err((409, "a game is running: close it first".into()));
+        return Err((409, "a game, install or file job is running: finish it first".into()));
     }
     if UPDATING.swap(true, Ordering::SeqCst) {
         return Err((409, "an update is already running".into()));
@@ -107,7 +107,7 @@ fn download_and_send(rel: &Release, paused: &dyn Fn() -> bool) -> Result<(), (u1
         return Err((502, format!("{}: {} bytes (asset size {}), magic {magic:02x?}: not sent", rel.url, b.len(), rel.size)));
     }
     if paused() {
-        return Err((409, "a game started during the download: close it, then update again".into()));
+        return Err((409, "a game, install or file job started during the download: finish it, then update again".into()));
     }
     send_to_elfldr(&b)
 }

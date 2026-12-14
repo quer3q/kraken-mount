@@ -192,7 +192,7 @@ fn mounted_at(mp: &Path) -> io::Result<Option<(String, String)>> {
 pub fn probe(image: &Path) -> io::Result<Probe> {
     let fs = fs_of(image).ok_or_else(|| Error::new(ErrorKind::InvalidInput, "not an image"))?;
     let meta = fs::metadata(image)?;
-    probe::probe(image, fs, meta.len(), meta.mtime())
+    probe::probe(image, fs, meta.len(), (meta.mtime(), meta.mtime_nsec() as u32))
 }
 
 /// The format of the image inside a `.ffpfsc`, by its name: `pfs_image.dat` (no known extension)
@@ -472,8 +472,7 @@ fn log_holders(mp: &Path) {
     };
     let mut n = 0;
     for (on, from, _) in &table {
-        let src = from.strip_prefix("<above>:").unwrap_or(from);
-        if *on != fspath && (src == fspath || src.starts_with(&prefix) || on.starts_with(&prefix)) {
+        if *on != fspath && (from == fspath.as_ref() || from.starts_with(&prefix) || on.starts_with(&prefix)) {
             log!("{fspath}: busy, held by {on} (from {from})");
             n += 1;
         }
@@ -643,8 +642,7 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
     let prefix = format!("{}/", mp.display());
     let mut tids: Vec<&str> = table.iter().filter_map(|(on, from, _)| {
         let tid = on.strip_prefix("/system_ex/app/").filter(|t| crate::scan::valid_tid(t))?;
-        let from = from.strip_prefix("<above>:").unwrap_or(from);
-        (from == mp.to_string_lossy() || from.starts_with(&prefix)).then_some(tid)
+        (*from == mp.to_string_lossy() || from.starts_with(&prefix)).then_some(tid)
     }).collect();
     tids.sort_unstable();
     tids.dedup();
@@ -699,9 +697,8 @@ fn held(table: &[(String, String, u64)], all: &[(PathBuf, PathBuf)], mp: &Path, 
     let runs_on = |mp: &Path| {
         let prefix = format!("{}/", mp.display());
         table.iter().any(|(on, from, _)| {
-            let from = from.strip_prefix("<above>:").unwrap_or(from);
             on.strip_prefix("/system_ex/app/").is_some_and(|t| running.iter().any(|r| r == t))
-                && (from == mp.to_string_lossy() || from.starts_with(&prefix))
+                && (*from == mp.to_string_lossy() || from.starts_with(&prefix))
         })
     };
     runs_on(mp) || all.iter().any(|(child, image)| image.starts_with(mp) && runs_on(child))

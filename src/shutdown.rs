@@ -147,6 +147,7 @@ fn release(state: &State, usb_only: bool) {
         match state.work.try_lock() {
             Ok(g) => break Some(g),
             Err(_) if t0.elapsed() >= Duration::from_secs(3) => {
+                // Rest mode cannot wait for a pass; v0.5.0 does the same.
                 log!("{what}: scan pass still running after 3 s; releasing without it");
                 break None;
             }
@@ -167,16 +168,16 @@ fn release(state: &State, usb_only: bool) {
         log!("{what}: mount table: {e}; no title released");
         Vec::new()
     });
-    let titles: Vec<String> = titles.into_iter()
-        .filter(|t| !running.contains(t) && (!usb_only || crate::storage::usb_backed(t, &table, &all)))
-        .collect();
-    for tid in &titles {
+    let (skipped, mut titles): (Vec<String>, Vec<String>) = titles.into_iter()
+        .filter(|t| !usb_only || crate::storage::usb_backed(t, &table, &all))
+        .partition(|t| running.contains(t));
+    let unmount = |tid: &String| {
         // EBUSY = a running game; a foreign top is logged by unmount_title.
         if let Err(e) = crate::register::unmount_title(tid) {
             log!("{tid}: {what}: /system_ex/app/{tid}: {e}; left");
         }
-    }
-    let left: HashSet<String> = crate::register::controlled_titles(ours).unwrap_or_default().into_iter().collect();
+    };
+    titles.iter().for_each(unmount);
     // Rest mode: only those whose package is on an ejectable drive, as ps4mount's "Stop (before rest mode)"
     // (#162). The scan mounts them again after wake. prepare_sleep has killed a running one (storage::usb_backed).
     let only = |pkg: &Path| !usb_only || crate::storage::on_ejectable(pkg, &all);
@@ -190,6 +191,13 @@ fn release(state: &State, usb_only: bool) {
         let (n, l) = crate::ps4fake::release_all(&running, &only);
         (fake, fake_left) = (fake + n, l);
     }
+    // A game that was running at the start may have ended during the retry (rest mode kills it): its titles and images go too.
+    let running: Vec<String> = state.running.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
+    for tid in skipped.into_iter().filter(|t| !running.contains(t)) {
+        unmount(&tid);
+        titles.push(tid);
+    }
+    let left: HashSet<String> = crate::register::controlled_titles(ours).unwrap_or_default().into_iter().collect();
     // Rest mode keeps the image mounts whose image file stays powered.
     let keep: HashSet<PathBuf> = all.iter().filter(|(_, img)| usb_only && !crate::storage::on_ejectable(img, &all))
         .map(|(mp, _)| mp.clone()).collect();

@@ -441,7 +441,23 @@ pub fn list(path: &str, protected: &[PathBuf]) -> Result<Value, Fail> {
     Ok(json!({"path": path, "parent": parent, "entries": entries, "truncated": truncated, "free": free, "total": total}))
 }
 
+/// The path and, when it resolves, where it leads (a symlink can point onto a drive): what eject_guard checks.
+fn eject_paths(p: &str) -> Vec<PathBuf> {
+    let p = Path::new(p);
+    let real = p.canonicalize().ok().or_else(|| Some(p.parent()?.canonicalize().ok()?.join(p.file_name()?)));
+    std::iter::once(p.to_path_buf()).chain(real).collect()
+}
+
+/// 409 while an eject releases the drive under one of `paths`.
+fn eject_guard(paths: &[PathBuf]) -> Result<(), Fail> {
+    if paths.iter().any(|p| crate::install::ejecting(p)) {
+        return Err((409, "the drive is being ejected".into()));
+    }
+    Ok(())
+}
+
 pub fn mkdir(path: &str, protected: &[PathBuf]) -> Result<(), Fail> {
+    eject_guard(&eject_paths(path))?;
     let r = target(path, &job_guard(protected)).and_then(|(_, t)| fs::create_dir(&t).map_err(|e| fail(&e, path)));
     match &r {
         Ok(()) => log!("files: made folder {path}"),
@@ -469,6 +485,7 @@ pub fn rename(path: &str, name: &str, protected: &[PathBuf]) -> Result<(), Fail>
     if !plain_name(name) {
         return Err((400, format!("{name:?}: expected one plain file or folder name")));
     }
+    eject_guard(&eject_paths(path))?;
     let guard = job_guard(protected);
     let to = Path::new(path).parent().unwrap_or(Path::new("/")).join(name);
     let to = to.to_string_lossy();
@@ -534,11 +551,11 @@ pub fn active() -> bool {
     job().as_ref().is_some_and(|j| j.state == "running")
 }
 
-/// Whether the running job writes or removes at, under or above `path` (the scan's stability check).
+/// Whether the running job writes or removes (a move or delete source) at, under or above `path` (the scan's stability check).
 pub fn writing(path: &Path) -> bool {
     job().as_ref().is_some_and(|j| {
         let near = |p: &str| !p.is_empty() && (path.starts_with(p) || Path::new(p).starts_with(path));
-        j.state == "running" && (near(&j.to) || (j.op != "copy" && near(&j.from)))
+        j.state == "running" && (near(&j.to) || (matches!(j.op, "move" | "delete") && near(&j.from)))
     })
 }
 
@@ -905,6 +922,8 @@ pub fn start(op: &str, from: &str, to: &str, replace: bool, protected: &[PathBuf
         "delete" => "delete",
         _ => return Err((400, "op: expected copy, move, unpack or delete".into())),
     };
+    // Resolved before the job lock (it may touch a slow drive); checked under it, see web.rs eject.
+    let paths: Vec<PathBuf> = eject_paths(from).into_iter().chain(eject_paths(to)).collect();
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     if crate::shutdown::sleeping() {
         return Err((409, "the console is going to rest mode; try again after it wakes".into()));
@@ -915,6 +934,7 @@ pub fn start(op: &str, from: &str, to: &str, replace: bool, protected: &[PathBuf
         if slot.as_ref().is_some_and(|j| j.state == "running") {
             return Err((409, "a file job is running; wait for it or stop it first".into()));
         }
+        eject_guard(&paths)?;
         slot.replace(Job { id, op, from: from.into(), to: to.into(), state: "running", done_bytes: 0, total_bytes: 0,
             done_files: 0, total_files: 0, current: String::new(), error: None })
     };
