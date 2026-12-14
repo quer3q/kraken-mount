@@ -418,7 +418,7 @@ staged for the pass's single `register::install_all` (at most 5 new titles per p
 `RETRY_FAILED` or Rebuild). A fake install whose `.pkg` is gone (`ps4fake::owned`, the hold link dangles) while a folder or image of the title is the
 library source now: `ps4fake::remove` first, the next pass registers that source. A changed package while registered: `ps4fake::remove`, placed again next pass; an unreadable one (`pkg_id` fails) is not a changed one. Auto-remove of a missing source calls `ps4fake::remove` for stamp kind `ps4pkg`.
 Launch: the title is in `titles`, so the watcher tracks its sandbox as running; nothing is mounted in it (as an installed game). The system mounts the PFS at launch (ps4mount's claim: kstuff's fake-PKG support).
-Rest mode keeps the mounts (the hold dir is internal; the link dangles while the drive is off). Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode and a drive unplug with these mounts are untested on a console.
+Rest mode releases the mounts of packages on an ejectable drive (see Shutdown) and keeps the others; the scan mounts them again after wake. Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode and a drive unplug with these mounts are untested on a console.
 A moved game (`Fresh::Moved`, not forced): a folder's `/system_ex/app/<TID>` stack is redone on the
 new folder first (`register::remount`, backport unionfs included, never MNT_FORCE), then
 `cache::relink`; logged with the title id and both paths, toast `i18n::moved`; then the usual
@@ -872,20 +872,22 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
   (`shutdown::sleeping()`; `stopping()` is true too, so register and image mounts refuse and the scan loop starts
   no pass), `launch::log_rest_mode(true)`, `launch::prepare_sleep(5 s)` (SMP `GAME_SLEEP_EXIT_TIMEOUT_US`; titles
   left are logged), `files::cancel()` and up to 5 s for the job to end, then `release_all`'s work filtered: only the titles `storage::usb_backed`
-  (same `ours`/running filters, `lock_stacks` taken once, never MNT_FORCE) and `image::release_unused` keeping every
+  (same `ours`/running filters, `lock_stacks` taken once, never MNT_FORCE), the PS4 fake installs whose hold link
+  points to an ejectable drive (`storage::on_ejectable`; ps4mount's "Stop (before rest mode)", #162; one whose PFS
+  the system still holds after prepare_sleep's kill stays and is logged) and `image::release_unused` keeping every
   image mount whose image file is not on an ejectable drive (an inner image followed up to its container). While
   asleep: a queued install does not start (polled each second), `get_retry` (ng update, self-update check) waits,
   and the auto-remove timers are cleared each second, so they restart at wake. The return to `WORKING` (1000)
   while asleep starts a 10 s grace (SMP `RUNTIME_RESUME_GRACE_US`; a new sleep edge in it cancels it); then the
-  flag clears, `launch::log_rest_mode(false)`, the scan loop is woken and its next pass mounts images and stacks
-  back through the normal path. The poll stays every 100 ms (SMP slows to 500 ms asleep).
+  flag clears, `launch::log_rest_mode(false)`, the scan loop is woken and its next pass mounts images, stacks and
+  fake installs back through the normal path. The poll stays every 100 ms (SMP slows to 500 ms asleep).
 - `release_all`: sets `shutdown::STOPPING` (the scan loop starts no pass and stops a running one before its next
   title; it stays set until restart), waits up to 3 s for `State::work` (logged and done without it otherwise:
   a build under way can no longer mount: register refuses while stopping; `release_all` takes `lock_stacks` once
   so a mount in progress finishes first), then `register::unmount_title` for every `/system_ex/app/<TID>` whose
   top is ours by main's `ours` rules (a nullfs/unionfs of the title's cache dir, a scan root or a backport dir;
   `register::controlled_titles`; another tool's layers stay), skipping the launch
-  watcher's `running` titles; then (not in rest mode) `ps4fake::release_all(running)`: the nullfs at `/user/app/<TID>` whose `from` is our hold dir, never forced, not while the title runs or `/mnt/sandbox/pfsmnt/<TID>-*` exists; then `image::release_unused` with an empty keep set and the running list (inner
+  watcher's `running` titles; then `ps4fake::release_all(running, only)` (`only` takes every package; in rest mode see above): the nullfs at `/user/app/<TID>` whose `from` is our hold dir, never forced, not while the title runs or `/mnt/sandbox/pfsmnt/<TID>-*` exists; then `image::release_unused` with an empty keep set and the running list (inner
   images first; an image with a title layer still on it, or a running title's, stays). Summary line: titles
   released/left, PS4 fake installs released/left, images released/left.
 - Never touched: a foreign top or a layer under it, `/user/app` sources, a running title; never MNT_FORCE (EBUSY =
@@ -1088,7 +1090,7 @@ pub fn unmount(tid: &str, running: &HashSet<String>) -> std::io::Result<()>; // 
 pub fn mounted(tid: &str) -> bool;                          // ours is the top layer
 pub fn registered(tid: &str) -> bool;                       // app.db + hold link + d0.pdb
 pub fn remove(tid: &str, running: &HashSet<String>) -> std::io::Result<()>; // unmount (a mount left = Err), register::uninstall when in app.db, delete the hold dir; the .pkg is never touched; Err when the hold dir's app.pkg is a file (a real package)
-pub fn release_all(running: &[String]) -> (usize, usize);   // shutdown/Stop: unmount every one of ours; (released, left)
+pub fn release_all(running: &[String], only: impl Fn(&Path) -> bool) -> (usize, usize); // shutdown/Stop: every one of ours; rest mode: those whose hold link target `only` takes; (released, left)
 pub fn footprint(tid: &str) -> u64;                           // internal bytes of its install files (hold dir, playgo, appmeta, license); in cache::size
 pub fn footprints() -> u64;                                   // every hold dir's footprint; in cache::total_size
 // kraken_mount_pkg::ps4fake: Pkg::{new,parse,content_id,title_id,pkg_size}, id_like(s, pat) -> bool, sfo_check(sfo, &Pkg) -> Result<app_ver, String>,

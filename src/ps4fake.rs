@@ -384,8 +384,9 @@ pub fn remove(tid: &str, running: &HashSet<String>) -> io::Result<()> {
     }
 }
 
-/// Shutdown and Stop: unmounts every one of ours; (released, left). Running titles are left.
-pub fn release_all(running: &[String]) -> (usize, usize) {
+/// Shutdown and Stop: unmounts every one of ours; rest mode: those whose hold link target `only` takes.
+/// (released, left). Running titles are left.
+pub fn release_all(running: &[String], only: impl Fn(&Path) -> bool) -> (usize, usize) {
     let table = match crate::register::mount_table() {
         Ok(t) => t,
         Err(e) => {
@@ -399,6 +400,10 @@ pub fn release_all(running: &[String]) -> (usize, usize) {
     let (mut released, mut left) = (0, 0);
     for (tid, m) in tops {
         if !paths(&tid).is_ok_and(|(hold, _)| ours(&m, &hold)) {
+            continue;
+        }
+        // No link (or an unreadable one): an empty path, which rest mode's filter keeps mounted.
+        if !only(&fs::read_link(format!("{HOLD}/{tid}/app.pkg")).unwrap_or_default()) {
             continue;
         }
         let _stack = crate::register::lock_stacks();

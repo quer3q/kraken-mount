@@ -1,7 +1,7 @@
 //! Console power-off/restart (#140, SMP sm_shellcore_flags.c + main.c teardown) and the UI's Stop:
 //! our /system_ex/app/<TID> stacks, then the PS4 fake-install mounts (/user/app/<TID>), then our image
 //! mounts, are released. Rest mode: mounts pause and what reads from an ejectable drive is released
-//! (the fake-install mounts stay: their hold dirs are internal); after wake the scan remounts it.
+//! (fake installs too, by their package's drive); after wake the scan remounts it.
 
 use crate::web::State;
 use std::collections::HashSet;
@@ -177,8 +177,10 @@ fn release(state: &State, usb_only: bool) {
         }
     }
     let left: HashSet<String> = crate::register::controlled_titles(ours).unwrap_or_default().into_iter().collect();
-    // Rest mode keeps them, as ps4mount does: the hold dir is internal, the link dangles while the drive is off.
-    let (fake, fake_left) = if usb_only { (0, 0) } else { crate::ps4fake::release_all(&running) };
+    // Rest mode: only those whose package is on an ejectable drive, as ps4mount's "Stop (before rest mode)"
+    // (#162). The scan mounts them again after wake. ponytail: a USB game killed by prepare_sleep can still
+    // be in `running` or have its PFS held by the system here; it is left mounted and logged.
+    let (fake, fake_left) = crate::ps4fake::release_all(&running, |pkg| !usb_only || crate::storage::on_ejectable(pkg, &all));
     // Rest mode keeps the image mounts whose image file stays powered.
     let keep: HashSet<PathBuf> = all.iter().filter(|(_, img)| usb_only && !crate::storage::on_ejectable(img, &all))
         .map(|(mp, _)| mp.clone()).collect();
