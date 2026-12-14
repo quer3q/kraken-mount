@@ -441,7 +441,8 @@ fn drop_old_mount(s: &Settings, tid: &str) {
     log!("{tid}: installed: {dst} still has a mount of ours after 4 unmounts; retried next pass");
 }
 
-/// FW 12+: one sceAppInstUtilAppInstallAll for the titles staged this pass, then `finish` for each.
+/// FW 12+ and PS4 fake installs: one sceAppInstUtilAppInstallAll for the titles staged this pass (below FW 6.00 one
+/// AppInstallTitleDir each), then `finish` for each.
 fn install_staged(
     state: &State, s: &Settings, staged: &mut Vec<Source>, registered: &mut HashSet<String>,
     failed: &mut Failed,
@@ -461,16 +462,24 @@ fn install_staged(
         return;
     }
     DEFERRED_LOGGED.store(false, Ordering::SeqCst);
-    let r = register::install_all(&tids);
+    // Below FW 6.00 (`register::install_all_unsafe`) no InstallAll: each title through AppInstallTitleDir.
+    let one_by_one = register::install_all_unsafe();
+    let r = if one_by_one { Ok(()) } else { register::install_all(&tids) };
     let (one, mut report) = (tids.len() == 1, false);
+    let mut batch_ok = r.is_ok();
     // ps4mount waits up to 30 s for the databases: a PS4 title not in app.db by then is an error for it.
     let deadline = Instant::now() + Duration::from_secs(30);
     for src in staged.drain(..) {
-        let mut r = r.as_ref().map(|_| true).map_err(|e| std::io::Error::new(e.kind(), e.to_string()));
+        let mut r = if one_by_one {
+            register::install_title_dir(&src.title_id).map(|()| true)
+        } else {
+            r.as_ref().map(|_| true).map_err(|e| std::io::Error::new(e.kind(), e.to_string()))
+        };
+        batch_ok &= r.is_ok();
         if src.kind == Kind::Ps4Pkg && r.is_ok() {
             while !ps4fake::registered(&src.title_id) {
                 if Instant::now() >= deadline {
-                    r = Err(std::io::Error::other("not registered 30 s after sceAppInstUtilAppInstallAll"));
+                    r = Err(std::io::Error::other("not registered 30 s after it was handed to the system"));
                     break;
                 }
                 std::thread::sleep(Duration::from_secs(1));
@@ -481,7 +490,7 @@ fn install_staged(
     // One toast per batch: queued toasts show one by one and the PS button opens the one on screen.
     if tids.len() > 1 && report {
         let l = i18n::lang();
-        toast(s, &if r.is_ok() { i18n::registered_many(l, tids.len()) } else { i18n::failed_many(l, tids.len()) });
+        toast(s, &if batch_ok { i18n::registered_many(l, tids.len()) } else { i18n::failed_many(l, tids.len()) });
     }
 }
 

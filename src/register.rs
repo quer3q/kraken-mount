@@ -559,8 +559,27 @@ pub fn forget(tid: &str) {
     }
 }
 
+/// Below FW 6.00 sceAppInstUtilAppInstallAll made the system check its whole app database and flag it as corrupted
+/// (ps4mount issues #11 on 5.50 and #13 on 4.50, its `fw_reg_mode`; kraken-mount #162 with PS4 fake installs on 4.50
+/// and 5.50). There no InstallAll is made: staged titles go through `install_title_dir` one by one, and where that
+/// does not resolve they are not registered. The firmware is read once and logged.
+pub fn install_all_unsafe() -> bool {
+    extern "C" {
+        fn kernel_get_fw_version() -> u32;
+    }
+    static BELOW_6: OnceLock<bool> = OnceLock::new();
+    *BELOW_6.get_or_init(|| {
+        // BCD: 0x05500000 is 5.50.
+        let raw = unsafe { kernel_get_fw_version() };
+        let (major, minor) = ((raw >> 28 & 0xf) * 10 + (raw >> 24 & 0xf), (raw >> 20 & 0xf) * 10 + (raw >> 16 & 0xf));
+        let below = major < 6;
+        log!("register: firmware {major}.{minor:02} ({raw:#010x}){}", if below { ": below 6.00, no InstallAll" } else { "" });
+        below
+    })
+}
+
 /// sceAppInstUtilAppInstallTitleDir(tid, "/user/app/", NULL); 0 and 0x80990002 are success.
-fn install_title_dir(title_id: &str) -> io::Result<()> {
+pub fn install_title_dir(title_id: &str) -> io::Result<()> {
     let f = *INSTALL_FN.get_or_init(resolve_install).as_ref().map_err(|e| err(e.clone()))?;
     let tid = CString::new(title_id).map_err(|_| err(format!("NUL in {title_id}")))?;
     let base = CString::new(format!("{APP_BASE}/")).expect("no NUL");
@@ -580,6 +599,9 @@ fn install_title_dir(title_id: &str) -> io::Result<()> {
 pub fn install_all(title_ids: &[String]) -> io::Result<()> {
     extern "C" {
         fn sceAppInstUtilAppInstallAll(reserved: *mut c_void) -> i32;
+    }
+    if install_all_unsafe() {
+        return Err(err("sceAppInstUtilAppInstallAll is not used below firmware 6.00".into()));
     }
     let why = INSTALL_FN.get_or_init(resolve_install).as_ref().err().cloned().unwrap_or_default();
     // Taken before the call so a tile staged meanwhile waits for the next pass.

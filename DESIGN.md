@@ -535,7 +535,12 @@ for it even with no game staged (not while a game runs), and `tile.ok` gets its 
 row (`SELECT COUNT(*)`; an unreadable app.db trusts `tile.ok`).
 PS4 title (SMP 03d93f8): the appmeta files for a `CUSA` id are written as SMP does; `register::staged` and
 `register::is_ours` accept `sce_sys/param.sfo` where a PS5 title has `param.json`. No `snd0info` row is written for it. Console-tested with one PS4 folder (FW 13.60).
-A PS4 fake install registers through the same `install_all` and writes no app.db row itself; `register::in_app_db(tid)` is `is_registered` without the staged files. Its mount is `ps4fake`'s nullfs over `/user/app/<TID>`, never a `/system_ex/app` stack: `unmount_title`/`uninstall` are not used for it, `ps4fake::remove` is (it calls `register::uninstall` after the unmount).
+A PS4 fake install registers through the same `install_all` and writes no app.db row itself;
+below FW 6.00 (`register::install_all_unsafe`, `kernel_get_fw_version` read once and logged as `register: firmware
+<x.yy> (<raw>)`) there is no InstallAll at all (`install_all` refuses): on 4.50 and 5.50 it made the system flag
+its app database as corrupted (ps4mount issues #11/#13, kraken-mount #162), so each staged title goes through
+`register::install_title_dir`, and where that does not resolve it fails and is not registered (ps4mount `fw_reg_mode`);
+`register::in_app_db(tid)` is `is_registered` without the staged files. Its mount is `ps4fake`'s nullfs over `/user/app/<TID>`, never a `/system_ex/app` stack: `unmount_title`/`uninstall` are not used for it, `ps4fake::remove` is (it calls `register::uninstall` after the unmount).
 Every staged copy is written to `<name>.krkn-tmp` beside its target and renamed over it (the temp is removed on error), so a cut-off copy never counts as staged. Every staged copy (sce_sys, `icon0.png`, appmeta, trophy files) is set to 0666 after writing: a
 copy keeps the source's mode, and a 0600 file from a game folder would stay unreadable for the
 trophy and save services. A copied file named `param.json` gets SMP `copy_param_json_rewrite`: the
