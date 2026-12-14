@@ -2674,7 +2674,8 @@ fn eject_and_confirm(path: &str, source: &str, fsid: u64) -> Reply {
     reply(502, "text/plain", "unmount not confirmed; keep the drive connected and refresh")
 }
 
-/// The first of `names` in the source's sce_sys, else in /user/appmeta/<TID>/, else (a pkg) in the .pkg.
+/// The first of `names` in the source's sce_sys, else in /user/appmeta/<TID>/, else (a pkg) in the .pkg, else (PS4) in
+/// the base .pkg or an installed game's app.pkg.
 fn image(state: &State, tid: &str, names: &[&str]) -> Reply {
     if !crate::scan::valid_tid(tid) {
         return not_found();
@@ -2690,6 +2691,8 @@ fn image(state: &State, tid: &str, names: &[&str]) -> Reply {
             }
         }
     }
+    // An installed PS4 game whose appmeta has no images (extended storage): its own app.pkg, below.
+    let own = src.as_ref().filter(|s| s.kind == Kind::Installed && crate::scan::ps4(tid)).map(|s| s.path.join("app.pkg"));
     // A pkg whose cache is not built (yet, or it failed): straight from the .pkg.
     if let Some(src) = src.filter(|s| s.kind == Kind::Pkg) {
         for name in names {
@@ -2700,8 +2703,8 @@ fn image(state: &State, tid: &str, names: &[&str]) -> Reply {
             }
         }
     }
-    // A PS4 base .pkg (an install-only card): its container's sce_sys entries.
-    let pkg = state.packages.lk().iter().find(|p| p.kind == PkgKind::Base && p.title_id == tid).map(|p| p.path.clone());
+    // A PS4 base .pkg (an install-only card), else the installed game's app.pkg: its container's sce_sys entries.
+    let pkg = state.packages.lk().iter().find(|p| p.kind == PkgKind::Base && p.title_id == tid).map(|p| p.path.clone()).or(own);
     if let Some(png) = pkg.and_then(|pkg| names.iter().find_map(|name| crate::scan::cnt_file(&pkg, name))) {
         return reply(200, "image/png", png);
     }

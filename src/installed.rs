@@ -129,11 +129,15 @@ pub fn list_in(root: &Path) -> Vec<Game> {
             };
             let meta = root.join("user/appmeta").join(&tid).join("param.json");
             let mut parsed = fs::read(&meta).and_then(|j| parse_installed(&j));
-            // A PS4 install may have no param.json, or only a gameIntent one: its param.sfo names it.
+            // A PS4 install may have no param.json, or only a gameIntent one: its param.sfo names it. Last, the
+            // clear param.sfo entry of its own app.pkg (extended-storage installs on FW 13.60 had neither appmeta file).
+            // ponytail: for such a title the app.pkg's entry table is read on every pass.
             if parsed.is_err() {
                 let sfo = [root.join("user/appmeta").join(&tid).join("param.sfo"),
                     root.join("system_data/priv/appmeta").join(&tid).join("param.sfo")].iter()
-                    .find_map(|p| fs::read(p).and_then(|b| crate::scan::parse_sfo(&b)).ok());
+                    .find_map(|p| fs::read(p).and_then(|b| crate::scan::parse_sfo(&b)).ok())
+                    .or_else(|| crate::scan::cnt_file(&pkg, "param.sfo").and_then(|b| crate::scan::parse_sfo(&b).ok())
+                        .filter(|(id, ..)| *id == tid));
                 if let Some((_, name, version)) = sfo {
                     parsed = Ok(Some((name, version)));
                 }

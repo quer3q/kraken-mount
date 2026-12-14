@@ -723,6 +723,9 @@ A failed mount-table read is never taken as a gone namespace (EIO, kept).
 
 ## Installed games (`src/installed.rs`)
 PS4 titles (`CUSA`): name and version fall back to `/user/appmeta/<TID>/param.sfo`, then `/system_data/priv/appmeta/<TID>/param.sfo`, when `param.json` is missing. Checked only with one PS4 game on FW 13.60.
+Last, the clear `param.sfo` entry of the install's own `app.pkg` (`scan::cnt_file`; its `TITLE_ID` must be the title id):
+32 PS4 games installed on extended storage (FW 13.60, issue #160) had none of the appmeta files above. `GET /icon` and
+`GET /pic` read their images from that `app.pkg` the same way.
 A title is installed when `/user/app/<TID>/app.pkg`, `/mnt/ext0/user/app/<TID>` or `/mnt/ext1/user/app/<TID>`
 exists (and, for the internal copy, is not a symlink: a symlinked `app.pkg` is a PS4 fake install's hold link, a real install's is a regular file; checked in that order, `copy_in`; only ENOENT/ENOTDIR counts as absent, any other stat error as present;
 the same test `register::is_ours` uses) and there is no marker `/data/krakenmount/installing/<TID>`. The marker is
@@ -1362,7 +1365,8 @@ answers, and two copies would scan at once. The install fails and its marker mea
   pass forgets the gone drive's games, or after a failure remounts the titles. Every outcome is
   logged as `eject <path>: ...`.
 - `GET /icon/<TID>` icon0.png, `GET /pic/<TID>` pic0.png (or pic1.png): from the source's sce_sys, fallback
-  `/user/appmeta/<TID>/`, then (pkg) from the .pkg itself via `cache::pkg_file`; 404 when none. Keyed by title id; the UI must re-request when the title id appears.
+  `/user/appmeta/<TID>/`, then (pkg) from the .pkg itself via `cache::pkg_file`, then (PS4) the clear entries of the
+  base `.pkg` or of an installed game's own `app.pkg` (`scan::cnt_file`); 404 when none. Keyed by title id; the UI must re-request when the title id appears.
 - At most 32 connections are handled at once (ports 8097 and 10101 together); a further one is closed at accept. Each socket has a 5 s read timeout (fires only when no bytes arrive; the `/pkg` Range server sets its own), so an idle client frees its thread; a request not read whole within 10 s is dropped unanswered (a client trickling bytes).
 - `GET /file/data/...` only with `debug=1`; 404 when any path component is a symlink. `POST /api/quit`: loopback with an empty body (a newer copy
   taking over) or body `shutdown` from any host (the UI's Stop button, toast "Kraken Mount stopped"; first
