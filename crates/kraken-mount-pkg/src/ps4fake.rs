@@ -453,6 +453,40 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
+/// HMAC-SHA256 with a key of at most 64 bytes (all callers here pass 32).
+fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    let (mut ipad, mut opad) = ([0x36u8; 64], [0x5Cu8; 64]);
+    for (i, k) in key.iter().enumerate() {
+        ipad[i] ^= k;
+        opad[i] ^= k;
+    }
+    let inner = sha256(&[&ipad[..], msg].concat());
+    sha256(&[&opad[..], &inner].concat())
+}
+
+/// Whether a PS4 package's outer PFS superblock `sb` (>= 0x5A0 bytes at the image offset) is signed with the key of the
+/// all-zero passcode, i.e. fake-signed. `flags` is the image table's flags (be64 at 0x408). Port of ps5upload-fpkg
+/// `ps4_pkg.rs` `package_key` + `outer_keys` (signature_ok), which refuses other passcodes the same way.
+pub fn zero_passcode_signed(content_id: &str, flags: u64, sb: &[u8]) -> bool {
+    const NEW_CRYPT: u64 = 0x2000_0000_0000_0000;
+    const SEED_AT: usize = 0x370;
+    const ICV_AT: usize = 0x380;
+    const ICV_REGION: usize = 0x5A0;
+    if sb.len() < ICV_REGION {
+        return false;
+    }
+    let mut cid = [0u8; 48];
+    let n = content_id.len().min(48);
+    cid[..n].copy_from_slice(&content_id.as_bytes()[..n]);
+    let ekpfs = sha256(&[&sha256(&1u32.to_be_bytes())[..], &sha256(&cid), b"00000000000000000000000000000000"].concat());
+    let seed = &sb[SEED_AT..SEED_AT + 16];
+    let base = if flags & NEW_CRYPT != 0 { hmac_sha256(&ekpfs, seed) } else { ekpfs };
+    let sign = hmac_sha256(&base, &[&2u32.to_le_bytes()[..], seed].concat());
+    let mut region = sb[..ICV_REGION].to_vec();
+    region[ICV_AT..ICV_AT + 32].fill(0);
+    hmac_sha256(&sign, &region)[..] == sb[ICV_AT..ICV_AT + 32]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

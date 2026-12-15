@@ -50,7 +50,7 @@ fn err(m: String) -> io::Error {
 /// (`scan::cnt_file`); the protected ones (license.dat, nptitle.dat, npbind.dat) come decrypted from the
 /// ps5upload-fpkg reader, which only opens a fake-signed package (zero passcode). Userland reads only.
 /// ponytail: `cnt_file` gives None for an I/O error too, so a read hiccup there is kept as "no param.sfo"
-/// until the file changes or Kraken Mount restarts.
+/// until the file changes or Kraken Mount restarts (only Ok verdicts go to scan_memo.json).
 fn read(path: &Path, len: u64) -> io::Result<Parts> {
     use std::os::unix::fs::FileExt;
     let mut head = vec![0u8; 0x1000];
@@ -94,6 +94,23 @@ fn read(path: &Path, len: u64) -> io::Result<Parts> {
 type Memo = HashMap<PathBuf, (u64, SystemTime, Result<Info, String>)>;
 static MEMO: Mutex<Option<Memo>> = Mutex::new(None);
 
+/// The disk memo of an eligible package: `[head hex, app_ver, title]` (the head rebuilds the `Pkg`).
+/// A head that does not read back now (the file changed): null, which no read accepts.
+fn to_memo(pkg: &Path, i: &Info) -> serde_json::Value {
+    use std::os::unix::fs::FileExt;
+    let mut head = vec![0u8; 0x1000];
+    match fs::File::open(pkg).and_then(|f| f.read_exact_at(&mut head, 0)) {
+        Ok(()) => serde_json::json!([crate::memo::hex(&head), i.app_ver, i.title]),
+        Err(_) => serde_json::Value::Null,
+    }
+}
+
+fn from_memo(v: &serde_json::Value, len: u64) -> Option<Info> {
+    let [head, app_ver, title] = <[String; 3]>::try_from(crate::memo::strs(v, 3)?).ok()?;
+    let pkg = build::Pkg::parse(&crate::memo::unhex(&head)?).filter(|p| p.pkg_size() == len)?;
+    Some(Info { pkg, app_ver, title })
+}
+
 /// Design section 2, checks 2-4; Err: why it stays an install-only package. Memoized by (path, size,
 /// mtime) like `scan::pkg_class`; an OS error is not kept (retried next pass).
 pub fn eligible(pkg: &Path, len: u64) -> Result<Info, String> {
@@ -103,10 +120,19 @@ pub fn eligible(pkg: &Path, len: u64) -> Result<Info, String> {
             return r.clone();
         }
     }
+    let st = crate::memo::stamp(len, mtime);
+    if let Some(r) = crate::memo::get("ps4fake", pkg, st).and_then(|v| from_memo(&v, len)).map(Ok) {
+        MEMO.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(pkg.to_path_buf(), (len, mtime, r.clone()));
+        return r;
+    }
     let r = read(pkg, len);
     let os_error = r.as_ref().err().is_some_and(|e| e.raw_os_error().is_some());
     let r = r.map(|p| p.info).map_err(|e| e.to_string());
     if !os_error {
+        // Only Ok goes to disk: an Err may be a read hiccup (cnt_file), retried at the next start.
+        if let Ok(i) = &r {
+            crate::memo::put("ps4fake", pkg, st, to_memo(pkg, i));
+        }
         MEMO.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(pkg.to_path_buf(), (len, mtime, r.clone()));
     }
     r

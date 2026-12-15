@@ -142,6 +142,7 @@ impl Package {
         serde_json::json!({
             "path": self.path.to_str(), "kind": pkg_kind_str(self.kind), "cid": self.content_id, "tid": self.title_id,
             "name": self.title_name, "version": self.version, "size": self.size, "drive": self.drive,
+            "retail": self.retail,
         })
     }
 
@@ -151,6 +152,7 @@ impl Package {
             content_id: v["cid"].as_str()?.to_owned(), title_id: v["tid"].as_str()?.to_owned(),
             title_name: v["name"].as_str()?.to_owned(), version: v["version"].as_str()?.to_owned(),
             size: v["size"].as_u64()?, drive: v["drive"].as_str()?.to_owned(),
+            retail: v["retail"].as_bool().unwrap_or(false),
         })
     }
 }
@@ -302,6 +304,8 @@ pub struct Package {
     pub version: String,
     pub size: u64,
     pub drive: String,
+    /// An official (retail) patch: the console installs it only over a retail base. Always false for base and DLC.
+    pub retail: bool,
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
@@ -504,6 +508,55 @@ fn pkg_class(path: &Path, size: u64, mtime: SystemTime) -> Option<PkgClass> {
             None
         }
     }
+}
+
+/// Whether a patch .pkg (or an installed app.pkg) is official (not fake-signed), memoized on disk by (size, mtime) as kind "retail". An I/O error
+/// gives None (not memoized, read again next pass); a package too short or without a PS4 image is false.
+pub fn pkg_retail(path: &Path, size: u64, mtime: SystemTime) -> Option<bool> {
+    let st = crate::memo::stamp(size, mtime);
+    if let Some(r) = crate::memo::get("retail", path, st).and_then(|v| v.as_bool()) {
+        return Some(r);
+    }
+    match read_retail(path, size) {
+        Ok(r) => {
+            crate::memo::put("retail", path, st, r.into());
+            Some(r)
+        }
+        Err(e) => {
+            log!("{}: retail check: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// PS5 (`\x7FFIH`): a non-zero signed byte at offset 5 (installed::retail_header, pkg.rs: debug packages carry 0).
+/// PS4 (`\x7FCNT`): retail when the outer PFS superblock's signature does not hold for the all-zero passcode
+/// (ps5upload-fpkg ps4_pkg.rs `outer_keys`, ported in kraken_mount_pkg::ps4fake::zero_passcode_signed); reads 0x420 + 0x5A0 bytes.
+fn read_retail(path: &Path, len: u64) -> io::Result<bool> {
+    use std::os::unix::fs::FileExt;
+    let f = fs::File::open(path)?;
+    let mut head = [0u8; 0x420];
+    if len < head.len() as u64 {
+        return Ok(false);
+    }
+    f.read_exact_at(&mut head, 0)?;
+    if crate::installed::retail_header(&head) {
+        return Ok(true);
+    }
+    if &head[..4] != b"\x7FCNT" {
+        return Ok(false);
+    }
+    let be64 = |at: usize| u64::from_be_bytes(head[at..at + 8].try_into().unwrap());
+    let (flags, at, size) = (be64(0x408), be64(0x410), be64(0x418));
+    // The image table, as ps4_pkg.rs image_place: no image (or a cut file) cannot be judged, so it is not flagged.
+    if be32(&head, 0x400) == Some(0) || size < 0x10000 || at.checked_add(size).map_or(true, |end| end > len) {
+        return Ok(false);
+    }
+    let id = &head[0x40..0x64];
+    let Ok(cid) = std::str::from_utf8(&id[..id.iter().position(|&b| b == 0).unwrap_or(36)]) else { return Ok(false) };
+    let mut sb = [0u8; 0x5A0];
+    f.read_exact_at(&mut sb, at)?;
+    Ok(!kraken_mount_pkg::ps4fake::zero_passcode_signed(cid, flags, &sb))
 }
 
 /// A PS4 base package that can be fake-installed (ps4fake.rs, design section 2) as a game source, else None: it stays an
@@ -984,9 +1037,10 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                 .filter(|c| c.0 != PkgKind::Base || crate::image::ps4_magic(&path)) {
                 let game = ps4_pkg(&path, metadata.len(), mtime, &class);
                 let (kind, content_id, title_id, title_name, version) = class;
+                let retail = kind == PkgKind::Patch && pkg_retail(&path, metadata.len(), mtime).unwrap_or(false);
                 result.packages.push(Package {
                     drive: crate::storage::drive_of(&path), size: metadata.len(),
-                    path, kind, content_id, title_id, title_name, version,
+                    path, kind, content_id, title_id, title_name, version, retail,
                 });
                 if let Some(src) = game {
                     claim_with(&mut seen, &mut games, &mut result.duplicates, &src.title_id.clone(), rank(src.kind), nested, Some(src),

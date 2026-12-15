@@ -58,7 +58,8 @@ fn parse_last_pass(bytes: &[u8], key: &serde_json::Value) -> Option<LastPass> {
 /// Whether a snapshot game may be mounted before the scan: the scan would still pick this source (in a
 /// current root, not excluded, not being copied, no install of the title), it is unchanged, registered and
 /// its cache is fresh. Anything else waits for the pass. An image is attached here, as the scan does.
-/// ponytail: installed titles, installs run through ng and PS4 fake installs always wait for the pass.
+/// ponytail: installed titles and installs run through ng always wait for the pass. A PS4 fake install gets only its
+/// nullfs (`ps4fake::mount`), as the pass does for a fresh one, and needs its hold link on this package.
 /// A better-ranked copy added while Kraken Mount was off is not looked for (that needs the scan): this copy is
 /// mounted, still a valid game, and the pass moves the title to the new copy as it does for one added mid-run.
 fn early_ok(s: &Settings, roots: &[String], src: &Source) -> bool {
@@ -68,9 +69,11 @@ fn early_ok(s: &Settings, roots: &[String], src: &Source) -> bool {
         .any(scan::is_game_dir);
     if scan::installed_pkg(src) || !roots.iter().any(|r| origin.starts_with(r) && !nested(r))
         || scan::excluded(origin, &s.exclude, &s.include)
-        || installed::copy_in(std::path::Path::new("/"), tid).is_some() || ps4fake::owned(tid)
+        || installed::copy_in(std::path::Path::new("/"), tid).is_some()
         || scan::source_in_flight(origin, s.stability_wait_secs)
-        || !register::is_registered(tid)
+        // registered() reads the linked package through eligible, so a package now ineligible fails here.
+        || if src.kind == Kind::Ps4Pkg { !ps4fake::owned(tid) || !ps4fake::registered(tid) || std::path::Path::new("/user/patch").join(tid).exists() }
+            else { ps4fake::owned(tid) || !register::is_registered(tid) }
     {
         return false;
     }
@@ -80,6 +83,9 @@ fn early_ok(s: &Settings, roots: &[String], src: &Source) -> bool {
             .filter(|p| scan::parse_game(&p.param).is_ok_and(|g| g.0 == *tid) && image::dir_of(img, p) == src.path)
             .is_some_and(|p| image::ensure(img, &p).is_ok_and(|d| d == src.path)),
         (None, Kind::Pkg) => size(&src.path),
+        // The hold link names this package (the system's path: /data is /user/data there).
+        (None, Kind::Ps4Pkg) => size(&src.path) && ps4fake::package(tid).is_some_and(|l|
+            l == src.path || l.strip_prefix("/user/data").is_ok_and(|r| src.path == std::path::Path::new("/data").join(r))),
         (None, Kind::Folder(_)) => scan::is_game_dir(&src.path) && scan::read_game(&src.path).is_ok_and(|g| g.0 == *tid),
         _ => false,
     };
@@ -124,7 +130,9 @@ pub fn fast_start(state: &State) {
         }
         // Before the mount makes it launchable: the watcher overlays and tracks only `titles` (the pass adds built caches too).
         state.titles.lock().unwrap().insert(src.title_id.clone());
-        match register::mount(&src.title_id, &cache::app0(src), crate::backport_of(src)) {
+        let r = if src.kind == Kind::Ps4Pkg { ps4fake::mount(&src.title_id) }
+            else { register::mount(&src.title_id, &cache::app0(src), crate::backport_of(src)) };
+        match r {
             Ok(()) => mounted += 1,
             Err(e) => log!("{} ({}): fast start: {e}; left to the scan", src.title_id, src.path.display()),
         }

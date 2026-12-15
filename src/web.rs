@@ -225,6 +225,8 @@ struct InstallRow<'a> {
     installed_version: Option<&'a str>,
     /// The installed copy is a retail install.
     retail: bool,
+    /// The package itself is an official (retail) patch.
+    pkg_retail: bool,
 }
 
 /// (installable, kept). installable: patch, DLC and PS4 base packages not installed yet; kept: .pkg duplicates
@@ -239,7 +241,7 @@ fn install_lists<'a>(packages: &'a [Package], duplicates: &'a [Source], installe
     let row = |path: &'a Path, title_id: &'a str, name: &'a str, version: &'a str, kind, size, drive: &'a str| {
         let have = installed.get(title_id);
         InstallRow { path, title_id, name, version, kind, size, drive, installed_version: have.map(|h| h.0),
-            retail: have.is_some_and(|h| h.1) }
+            retail: have.is_some_and(|h| h.1), pkg_retail: false }
     };
     let mut kept: Vec<InstallRow> = duplicates.iter()
         .filter(|d| d.kind == Kind::Pkg
@@ -255,7 +257,8 @@ fn install_lists<'a>(packages: &'a [Package], duplicates: &'a [Source], installe
                 && installed.get(p.title_id.as_str()).is_some_and(|h| !ver_less(h.0, &p.version))),
             PkgKind::Dlc => ("dlc", dlc_in(&p.content_id)),
         };
-        let r = row(&p.path, &p.title_id, &p.title_name, &p.version, kind, p.size, &p.drive);
+        let mut r = row(&p.path, &p.title_id, &p.title_name, &p.version, kind, p.size, &p.drive);
+        r.pkg_retail = p.retail;
         if done { kept.push(r) } else { installable.push(r) }
     }
     (installable, kept)
@@ -1311,8 +1314,13 @@ fn installed_map(games: &[Game]) -> HashMap<&str, (&str, bool)> {
     games.iter().filter(|g| (g.src.kind == Kind::Installed || crate::scan::installed_pkg(&g.src)) && g.status != "duplicate").map(|g| {
         let mut head = [0u8; 8];
         let pkg = if g.src.kind == Kind::Installed { g.src.path.join("app.pkg") } else { g.src.path.clone() };
-        let retail = fs::File::open(pkg).and_then(|mut f| f.read_exact(&mut head)).is_ok()
-            && crate::installed::retail_header(&head);
+        let retail = match fs::File::open(&pkg).and_then(|mut f| f.read_exact(&mut head)) {
+            // A PS4 app.pkg: the signature check, memoized by size and mtime.
+            Ok(()) if &head[..4] == b"\x7FCNT" => fs::metadata(&pkg).ok()
+                .and_then(|m| crate::scan::pkg_retail(&pkg, m.len(), m.modified().ok()?)).unwrap_or(false),
+            Ok(()) => crate::installed::retail_header(&head),
+            Err(_) => false,
+        };
         (g.src.title_id.as_str(), (g.src.version.as_str(), retail))
     }).collect()
 }
@@ -1357,7 +1365,8 @@ fn dlc_installed(cid: &str, results: &[(String, String)], ask: bool) -> bool {
 fn row_json(r: &InstallRow) -> serde_json::Value {
     let path = r.path.to_string_lossy();
     serde_json::json!({"id": path, "path": path, "title_id": r.title_id, "name": r.name, "version": r.version,
-        "kind": r.kind, "size": r.size, "drive": r.drive, "installed_version": r.installed_version, "retail": r.retail})
+        "kind": r.kind, "size": r.size, "drive": r.drive, "installed_version": r.installed_version, "retail": r.retail,
+        "pkg_retail": r.pkg_retail})
 }
 
 /// (installable, kept) of GET /api/install, from the last scan (`games`: State.games). `ask`: see
