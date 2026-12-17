@@ -693,6 +693,12 @@ plus an exit-spawned helper ELF); an exit only removes its pid (and any tracked 
 exit cleanup starts when the last one is gone. All removed then, newest first: the nullfs mounts at once (left
 in the sandbox they hang ShellCore's teardown and the console powers off), the overlay once ShellCore takes it
 down with common/lib (checked every 250 ms), at most 3 s later (`EXIT_GRACE_MS`), or when the sandbox dir goes.
+ShellCore unmounts common/lib once, which takes the overlay and leaves its own nullfs of `/system/common/lib`
+below it, and with it the sandbox dir, until the console restarts; SMP and other tools read that dir as a running
+game. So once a session with an overlay has ended, its sandbox is looked at every 2 s (`poll_rests`,
+`REST_WAIT_MS`): when that nullfs is its last mount in two looks in a row and no process of the title is alive, it
+is unmounted, never forced, and the empty dirs are removed. While the title runs again this waits; after 5 tries
+the sandbox is kept and logged. Other mounts left there (ShellCore still tears down) are never touched.
 An exec of the same title in the same sandbox meanwhile (an exit-spawned ELF; a new overlay would fail with
 EBUSY) cancels that and mounts the nullfs mounts again (~10 ms after the exec: the forked child gets its title
 id only at the exec, so they cannot go back earlier). When the exec fallback cannot mount the overlay, they are
