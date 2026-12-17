@@ -30,6 +30,11 @@ const KEPT_RETRY_MS: u64 = 5_000;
 /// The overlay outlives an exit this long: an exit-spawned ELF (~0.4 s later) execs in the same
 /// sandbox, which cannot take a new overlay (EBUSY).
 const EXIT_GRACE_MS: u64 = 3000;
+/// ShellCore's nullfs on common/lib, always below our overlay.
+const SYSTEM_LIB: &str = "/system/common/lib";
+/// poll_rests: the wait after a session's cleanup, and between looks.
+const REST_WAIT_MS: u64 = 2000;
+const REST_TRIES: u32 = 5;
 /// SMP: unresolved exec pids are kept up to 32 and repolled for up to 11 s.
 const PENDING_MAX: usize = 32;
 const PENDING_TIMEOUT_MS: u64 = 11_000;
@@ -884,6 +889,28 @@ impl Session {
     }
 }
 
+/// A sandbox whose session ended with our overlay over ShellCore's common/lib (poll_rests).
+struct Rest {
+    name: String,
+    tid: String,
+    lib: String,
+    /// now_ms of the next look.
+    next: u64,
+    tries: u32,
+    /// The last look found only ShellCore's nullfs.
+    seen: bool,
+}
+
+/// The mounts of `all` at or under the sandbox dir `root`.
+fn mounts_in<'a>(all: &'a [Top], root: &str) -> Vec<&'a Top> {
+    all.iter().filter(|m| m.on.strip_prefix(root).is_some_and(|r| r.is_empty() || r.starts_with('/'))).collect()
+}
+
+/// The sandbox's mounts are down to ShellCore's own nullfs on `lib`.
+fn only_system_lib(left: &[&Top], lib: &str) -> bool {
+    matches!(left, [m] if m.on == lib && m.fstype == "nullfs" && m.from == SYSTEM_LIB)
+}
+
 /// The dirs of `made` at or above `gone`, minus any still above a `mounted` path; deepest first.
 fn dirs_to_remove(made: &[String], gone: &str, mounted: &[&str]) -> Vec<String> {
     let within = |p: &str, d: &str| p == d || p.strip_prefix(d).is_some_and(|r| r.starts_with('/'));
@@ -951,6 +978,7 @@ struct Watcher {
     known: HashSet<String>,
     /// Keyed by sandbox dir name ("PPSA00000_000").
     sessions: HashMap<String, Session>,
+    rests: Vec<Rest>,
     /// SysCore descendants that exec'd without a title id yet: (pid, give-up time).
     pending: Vec<(libc::pid_t, u64)>,
     /// now_ms of the next drive alias sync (poll_drives).
@@ -992,7 +1020,7 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
     WAKE_KQ.store(if user_ok { kq } else { -1 }, Ordering::SeqCst);
     tlog!("watching {SANDBOX_ROOT} ({})", if vnode_ok { "EVFILT_VNODE" } else { "polling every 250 ms" });
     let known = list(SANDBOX_ROOT).unwrap_or_default().into_iter().collect();
-    let mut w = Watcher { kq, titles, running, known, sessions: HashMap::new(), pending: Vec::new(), next_sync: 0 };
+    let mut w = Watcher { kq, titles, running, known, sessions: HashMap::new(), rests: Vec::new(), pending: Vec::new(), next_sync: 0 };
     w.adopt();
     w.poll_cleanups();
     w.publish();
@@ -1020,6 +1048,10 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
                 let d = next.saturating_sub(now);
                 wait = Some(wait.map_or(d, |x| x.min(d)));
             }
+        }
+        for r in &w.rests {
+            let d = r.next.saturating_sub(now);
+            wait = Some(wait.map_or(d, |x| x.min(d)));
         }
         let ts = wait.map(|ms| libc::timespec { tv_sec: (ms / 1000) as _, tv_nsec: ((ms % 1000) * 1_000_000) as _ });
         let tsp = ts.as_ref().map_or(std::ptr::null(), |t| t as *const _);
@@ -1063,6 +1095,7 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
         w.poll_drives();
         w.poll_kstuff();
         w.poll_cleanups();
+        w.poll_rests();
         w.publish();
         w.poll_sleep();
     }
@@ -1550,10 +1583,76 @@ impl Watcher {
         for name in done {
             if let Some(s) = self.sessions.remove(&name) {
                 s.recheck_exits();
+                if let Some(lib) = s.lib.filter(|_| !s.srcs.is_empty()) {
+                    self.rests.retain(|r| r.name != name);
+                    self.rests.push(Rest { name, tid: s.tid.clone(), lib, next: now + REST_WAIT_MS, tries: 0, seen: false });
+                }
                 // SMP sm_game_lifecycle.c: the system rewrites snd0info while a title runs. Own
                 // thread: a busy app.db must not hold the watcher.
                 crate::register::spawn_snd0info(&s.tid, 0);
             }
         }
+    }
+
+    /// ShellCore unmounts common/lib once at an exit: that takes our overlay, and its own nullfs
+    /// below stays until the console restarts, with the sandbox dir, which SMP and other tools read
+    /// as a running game. It goes here, after the teardown: only as the sandbox's last mount in two
+    /// looks in a row, with no process of the title, never forced; then the empty dirs.
+    fn poll_rests(&mut self) {
+        let now = now_ms();
+        let Watcher { rests, sessions, .. } = self;
+        if rests.iter().all(|r| now < r.next) {
+            return;
+        }
+        rests.retain_mut(|r| {
+            // A new launch in this sandbox: the end of its session brings it back here.
+            if sessions.contains_key(&r.name) {
+                return false;
+            }
+            if now < r.next {
+                return true;
+            }
+            r.next = now + REST_WAIT_MS;
+            // Started again, in a sandbox of its own: no try is used up while it runs.
+            if sessions.values().any(|s| s.tid == r.tid) || find_title_pid(&r.tid).is_some() {
+                return true;
+            }
+            r.tries += 1;
+            let root = format!("{SANDBOX_ROOT}/{}", r.name);
+            let Some(all) = try_mounts() else { return r.tries < REST_TRIES };
+            let left = mounts_in(&all, &root);
+            if left.is_empty() {
+                return false;
+            }
+            let only = only_system_lib(&left, &r.lib);
+            if only && !r.seen {
+                r.seen = true;
+                return true;
+            }
+            r.seen = only;
+            let why = if !only {
+                format!("{} mount(s) left, {} on {}", left.len(), left[0].fstype, left[0].on)
+            } else {
+                match sys::unmount(&r.lib, 0) {
+                    Ok(()) => {
+                        tlog!("{} common/lib of the ended sandbox UNMOUNTED: {}", r.tid, r.lib);
+                        // <sandbox>/<x>/common/lib up to <sandbox>.
+                        for d in std::path::Path::new(&r.lib).ancestors().take(4) {
+                            if let Err(e) = std::fs::remove_dir(d) {
+                                tlog!("{} sandbox dir kept ({e}): {}", r.tid, d.display());
+                                break;
+                            }
+                        }
+                        return false;
+                    }
+                    Err(e) => format!("unmount failed: {e}"),
+                }
+            };
+            if r.tries < REST_TRIES {
+                return true;
+            }
+            tlog!("{} ended sandbox kept ({why}): {root}", r.tid);
+            false
+        });
     }
 }
