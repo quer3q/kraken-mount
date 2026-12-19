@@ -2,7 +2,6 @@
 //! gasb07, GPL-3.0-or-later). A fake-signed PS4 base `.pkg` gets the files a real install leaves behind, an
 //! `app.pkg` symlink in a hold dir under /system_data, a nullfs of that dir over /user/app/<TID>, and
 //! InstallAll; the system mounts the PFS at launch. Kraken never mounts a PS4 PFS or LVD itself.
-//! Console-tested on FW 13.60 with one game (base and merged packages).
 
 use crate::register::Mnt;
 use crate::scan::Source;
@@ -188,8 +187,7 @@ fn place_in(root: &Path, pkg_path: &Path, tid: &str) -> io::Result<()> {
     // app.json and the PlayGo database carry the content_uri. When the package's own path is not an accepted
     // prefix (accepted_content_uri: the M.2 drive), they name the mount point /user/app/<TID>/app.pkg instead:
     // the nullfs of the hold dir puts the app.pkg link there, where a real install's package sits. The link keeps
-    // the real path, so the PFS is still mounted from the drive. Console-tested on FW 12.00 (CUSA00775 from
-    // /mnt/ext1/homebrew).
+    // the real path, so the PFS is still mounted from the drive.
     let mounted_pkg = format!("{APP}/{tid}/app.pkg");
     let url: &str = if accepted_content_uri(target_str) { target_str } else { &mounted_pkg };
     let Parts { info: Info { pkg, app_ver, .. }, sfo, license, playgo, nptitle, npbind } = read(pkg_path, fs::metadata(pkg_path)?.len())?;

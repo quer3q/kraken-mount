@@ -194,7 +194,8 @@ fn build(req: &Value, old: Option<&Storage>) -> Result<Storage, (u16, String)> {
 fn changed(id: &str) {
     drop_session(id);
     live().checked.remove(id);
-    refresh();
+    wake().0.lock().unwrap_or_else(|e| e.into_inner()).1.insert(id.to_string());
+    wake().1.notify_all();
 }
 
 pub fn upsert(req: &Value) -> Result<String, (u16, String)> {
@@ -241,8 +242,15 @@ pub fn add_paired(name: &str, host: &str, port: u16, record: Value) -> Result<St
     let mut list = load();
     let key = record.get("id").filter(|v| !v.is_null());
     let same = |s: &Storage| s.protocol == "flink" && (key.is_some_and(|k| s.flink.get("id") == Some(k)) || (s.host == host && s.port == port));
+    let mut _hold = None;
     let id = match list.iter().position(same) {
         Some(i) => {
+            let sid = list[i].id.clone();
+            let busy = || (409, "the storage is in use".to_string());
+            _hold = Some(crate::install::hold_drive(&format!("net://{sid}/")).map_err(|_| busy())?);
+            if crate::files::uses(&format!("net://{sid}/")) {
+                return Err(busy());
+            }
             let s = &mut list[i];
             (s.host, s.port, s.flink) = (host.to_string(), port, record);
             s.id.clone()
@@ -294,6 +302,10 @@ pub fn forget(id: &str) -> Result<(), (u16, String)> {
 pub fn session(id: &str) -> io::Result<Arc<dyn Fs>> {
     if let Some(s) = sessions().get(id) {
         return Ok(s.clone());
+    }
+    // A refused login is not retried until the storage is edited or refreshed.
+    if let Some(e) = live().status.get(id).filter(|st| st.denied).map(|st| st.error.clone().unwrap_or_default()) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("the storage refused the login: {e}")));
     }
     // A storage found offline lately fails at once: only the netfs thread waits on a dead server.
     let recent = live().checked.get(id).is_some_and(|t| t.elapsed() < RECHECK);
@@ -372,13 +384,16 @@ pub fn packages() -> Vec<crate::scan::Package> {
     live().pkgs.values().flatten().cloned().collect()
 }
 
-fn wake() -> &'static (Mutex<bool>, Condvar) {
-    static W: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();
+/// What the netfs thread is woken for: every storage (Refresh) and/or these ids (a save or pairing).
+type Wanted = (bool, std::collections::HashSet<String>);
+
+fn wake() -> &'static (Mutex<Wanted>, Condvar) {
+    static W: OnceLock<(Mutex<Wanted>, Condvar)> = OnceLock::new();
     W.get_or_init(Default::default)
 }
 
 pub fn refresh() {
-    *wake().0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    wake().0.lock().unwrap_or_else(|e| e.into_inner()).0 = true;
     wake().1.notify_all();
 }
 
@@ -389,7 +404,7 @@ pub fn start() {
 }
 
 fn run() {
-    let mut forced = true;
+    let (mut forced, mut ids) = (true, std::collections::HashSet::new());
     loop {
         if !crate::shutdown::stopping() {
             let mut last = Instant::now();
@@ -403,16 +418,17 @@ fn run() {
                 if crate::shutdown::stopping() {
                     break;
                 }
-                tend(&s, forced);
+                tend(&s, forced || ids.contains(&s.id));
             }
             forced = false;
+            ids.clear();
         }
         let (m, cv) = wake();
         let g = m.lock().unwrap_or_else(|e| e.into_inner());
-        let (mut g, _) = cv.wait_timeout_while(g, TICK, |f| !*f).unwrap_or_else(|e| e.into_inner());
-        if std::mem::take(&mut *g) {
-            forced = true;
-        }
+        let (mut g, _) = cv.wait_timeout_while(g, TICK, |w| !w.0 && w.1.is_empty()).unwrap_or_else(|e| e.into_inner());
+        let (all, wanted) = std::mem::take(&mut *g);
+        forced |= all;
+        ids.extend(wanted);
     }
 }
 
@@ -494,6 +510,9 @@ fn scan_packages(s: &Storage) -> Vec<crate::scan::Package> {
             }
         };
         for e in list {
+            if seen >= SCAN_ENTRIES {
+                break;
+            }
             seen += 1;
             let path = format!("{}/{}", dir.trim_end_matches('/'), e.name);
             if e.dir {

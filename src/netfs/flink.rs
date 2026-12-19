@@ -630,7 +630,10 @@ fn pair_now(host: &str, port: u16, gen: u64) -> io::Result<String> {
     let (tx, rx) = conn.split()?;
     Ctl { tx: Mutex::new(tx), rx, next: 0 }.call("info", Value::Null)?.map_err(answered)?;
     let record = json!({ "id": hs.peer.key_id, "secret": fl::hex(&secret), "platform": hs.peer.platform });
-    let id = super::store::add_paired(&hs.peer.name, host, port, record).map_err(|(_, e)| other(e))?;
+    // An empty peer name falls back to the host there, which may be longer than a storage name.
+    let name: String = hs.peer.name.chars().filter(|c| !c.is_control()).collect();
+    let name = if name.trim().is_empty() { host.chars().take(40).collect() } else { name };
+    let id = super::store::add_paired(&name, host, port, record).map_err(|(_, e)| other(e))?;
     log!("flink: paired with {} ({addr}) as net://{id}", hs.peer.name);
     Ok(id)
 }

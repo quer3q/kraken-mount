@@ -50,7 +50,7 @@ pub enum Fs {
     Pfs,
     /// The outer `.ffpfsc` container (mounted as pfs).
     Pfsc,
-    /// A PS4 `.pkg` (`\x7FCNT`): only unpacked (Files tab), never mounted (LVD attach takes no offset, console-tested).
+    /// A PS4 `.pkg` (`\x7FCNT`): only unpacked (Files tab), never mounted (LVD attach takes no offset).
     Ps4Pkg,
 }
 

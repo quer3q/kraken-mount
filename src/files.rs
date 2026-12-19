@@ -1199,12 +1199,6 @@ fn case_only(a: &str, b: &str) -> bool {
     a != b && a.eq_ignore_ascii_case(b)
 }
 
-/// The host of a `net://` path's storage, lowercase.
-fn net_host(p: &str) -> Option<String> {
-    let id = p.strip_prefix("net://")?.split('/').next()?;
-    crate::netfs::store::get(id).map(|s| s.host.to_ascii_lowercase())
-}
-
 fn run(plan: &Plan) -> io::Result<()> {
     // A Stop during the plan (start keeps it): nothing has changed yet.
     cancelled()?;
@@ -1374,7 +1368,8 @@ fn plan_net(op: &str, from: &str, to: &str, replace: bool, protected: &[PathBuf]
     if dst.starts_with(&src) {
         return Err(refuse(format!("{from} can't go into itself ({to})")));
     }
-    let one = !local(from) && crate::netfs::storage_of(from) == crate::netfs::storage_of(to);
+    // A rename can't cross two shares or exports of one storage: that move is a copy and a delete.
+    let one = !local(from) && crate::netfs::storage_of(from) == crate::netfs::storage_of(to) && crate::netfs::same_part(from, to);
     let dev = match local(to) {
         true => Some(fs::metadata(&parent).map_err(|e| fail(&e, parent.display()))?.dev()),
         false => None,
@@ -1387,9 +1382,9 @@ fn plan_net(op: &str, from: &str, to: &str, replace: bool, protected: &[PathBuf]
         true => Some(merge_net(&src, &dst, dev, protected, true)?),
         false => None,
     };
-    // Two saved storages of one server may reach one folder: the copy's delete would remove what it replaced.
-    if op == "move" && merge.is_some() && !one && net_host(from).is_some() && net_host(from) == net_host(to) {
-        return Err(refuse(format!("{from} and {to} are on one server and both storages may be the same folder: nothing is replaced")));
+    // Two saved storages may be one folder (a NAS by name and by IP): the copy's delete would remove what it replaced.
+    if op == "move" && merge.is_some() && !one && from.starts_with("net://") && to.starts_with("net://") {
+        return Err(refuse(format!("{from} and {to} are on two network storages that may be the same folder: nothing is replaced")));
     }
     Ok(match op {
         "copy" => Plan::Copy(src, dst, merge),

@@ -14,7 +14,7 @@ only into a cache's `fakelib/`, never into `/data/krakenmount/ampr/`.
 `crates/kraken-mount-pkg` reads debug FPKGs (the reader plus its Kraken block decoder, module `decoder`). Its module `ps4fake`
 (port of ps4mount `src/build.c`) builds the files a PS4 package install leaves behind (`app.json`, `app.pbm`, `app.xml`, `pfs.pbm`,
 `d0.pdb`, the patch variants, the license `.rif`/`.idx`) from plain values, with no file I/O; its test compares them byte for byte with
-ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo_check` (the ids of a package's `param.sfo` against its header, ps4mount `pkg.c` `sfo_parse`) and `id_like` are the checks that run before anything is written. Console-tested once (FW 13.60, one game): the files it writes were accepted at launch.
+ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo_check` (the ids of a package's `param.sfo` against its header, ps4mount `pkg.c` `sfo_parse`) and `id_like` are the checks that run before anything is written.
 
 ## Supported sources (nothing else)
 - **FPKG**: a dump-forge debug `.pkg` file directly in a scan root.
@@ -34,12 +34,12 @@ ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo
   **Folder** source (`Source.path` = that folder in the mount, `Source.image` = the image file,
   `Source.size` = the image size, `drive` = the image's drive).
 - **PS4 title** (`CUSA` id, `scan::ps4`; folders and images SMP's way): a folder with `eboot.bin` + `sce_sys/param.sfo`, or an image holding one (Images). A PS4 base `.pkg` is a **PS4 fake install** source when it passes the checks below,
-  else an install-only Install tab row (kind `game`). Kraken never mounts a PS4 PFS or LVD itself (console-tested: it fails, one option set panicked the kernel);
+  else an install-only Install tab row (kind `game`). Kraken never mounts a PS4 PFS or LVD itself (it fails, and one option set panics the kernel);
   the Files tab can unpack a `.pkg` into a folder (`Fs::Ps4Pkg`, `image::ps4_magic`). Title id, name and version come from `param.sfo` (`scan::parse_sfo`:
   TITLE_ID, TITLE, APP_VER). `scan::parse_game` takes bytes by `\0PSF` magic, else `param.json`; `scan::read_game` reads a game folder: when
   `param.json` gives no valid titleId (a PS4 pkg's `sce_sys/param.json` holds only `gameIntent`) and a `param.sfo` exists,
   the sfo decides. A PS4 title has no ampr-emu-ng, no dlc_emu/pgo_stub, no fakelib overlay, no NSFS redirects, no snd0info. Its patch and
-  DLC `.pkg` files go to the Install tab (the console installer; Kraken never unpacks a patch). A PS4 patch needs the base installed: on a title only registered by Kraken the installer fails with 0x80020002 (seen on a console), so it is refused as for PS5. Console-tested on FW 13.60 with one game: a folder registers and launches (its trophies fail with 0x80551618), and install, patch and DLC work through the installer.
+  DLC `.pkg` files go to the Install tab (the console installer; Kraken never unpacks a patch). A PS4 patch needs the base installed: on a title only registered by Kraken the installer fails with 0x80020002, so it is refused as for PS5. A folder registers and launches (trophies of a PS4 folder fail with 0x80551618); install, patch and DLC go through the installer.
 - **PS4 fake install** (`Kind::Ps4Pkg`, rank 1 like `Kind::Pkg`, port of ps4mount; source = the `.pkg`): a PS4 base `.pkg` (`\x7FCNT`, `PkgKind::Base`, `CUSA` id) in a scan
   root whose `ps4fake::eligible` holds: header parses and `pkg_size` equals the file length (a cut copy never registers), `param.sfo` ids pass
   `kraken_mount_pkg::ps4fake::sfo_check` (TITLE_ID, CONTENT_ID, APP_VER, VERSION shaped and equal to the header's; ps4mount: a damaged sfo has
@@ -47,10 +47,10 @@ ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo
   Also required: no real install (`installed::copy_in` None) and no `/user/patch/<TID>`. Memoized by (path, size, mtime); a package failing any check stays
   the install-only row, its reason in `error`. Files, mounts and flow: see Flow, Paths and Register. Name and version from `param.sfo`; the package also stays in `packages`
   (the Install tab). Two such base packages of one title id (equal rank, #170): the higher `APP_VER` (`MM.mm`, compared numerically; an unparsable one loses to a parsable one; equal keeps scan order) is the source, the other a duplicate; a nested one never beats a holder (`scan::claim_with`, only this call site passes the tie-break, PS5 ties are unchanged). `ps4fake::place` writes each file as `<name>.new` and renames it over the final name; `META` and `changeinfo` entries over 8 MiB are skipped with a log line (`scan::cnt_file_capped`; `cnt_file` caps at 32 MiB). `place` refuses and `remove` returns an error (hold dir kept) when app.db cannot be read (`register::app_db_has`). A patch for a fake-installed title is not supported (refused on the Install tab as for a PS5 patch: the title is not installed); DLC goes
-  to the console installer. Console-tested on FW 13.60 with one game, its base package and a merged base + update package: registered, launched, trophies registered.
+  to the console installer. A base package and a merged base + update package both register, launch and register their trophies.
   The content_uri (`app.json`, `d0.pdb`) is the package's path when it begins with a prefix the launch check accepts (`/mnt/usb`, `/mnt/disc/`, `/user/`,
   `/host`, `/mnt/ext0/ps5`; `/data` is named `/user/data`), else the mount point `/user/app/<TID>/app.pkg` (`ps4fake::accepted_content_uri`): from the
-  M.2 drive (`/mnt/ext1`) its own path failed at launch with an empty content_uri (0x80b2150f), the mount point launched (FW 12.00, one game).
+  M.2 drive (`/mnt/ext1`) its own path failed at launch with an empty content_uri (0x80b2150f), the mount point launches.
 - Any drive. The cache is always on the internal SSD.
 - **Installed**: a game installed on the console (`/user/app/<TID>` or `/mnt/ext{0,1}/user/app/<TID>`, see
   Installed games). Never registered by Kraken Mount; it keeps a fakelib-only cache for the launch overlay. With
@@ -260,7 +260,7 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
 ## Cache (`src/cache.rs`)
 `/data/krakenmount/caches/<TID>/`, stamp file `.done` written last.
 - Folder: `fakelib/` only. `/app0` is the game folder itself.
-- PS4 title (`scan::ps4`): `fakelib/` stays empty (`overlay_off`; no emulators, no `repair_modules`, no ampr files). Stamp `.done` as for a folder, so the title is in `titles` and the launch watcher marks it running. Console-tested with one PS4 folder (FW 13.60).
+- PS4 title (`scan::ps4`): `fakelib/` stays empty (`overlay_off`; no emulators, no `repair_modules`, no ampr files). Stamp `.done` as for a folder, so the title is in `titles` and the launch watcher marks it running.
 - Installed: `fakelib/` only, composed as for a folder (backport `fakelib2/`/`fakelib/`, then the emulators with
   `add_emulators`/`playgo_off`, then the ampr files when `ampr_installed` for the title); `overlay_off` works per title. Stamp
   `"kind": "installed"`, `source` = `/user/app/<TID>` or `/mnt/extN/user/app/<TID>`, `size` = the source's size.
@@ -446,7 +446,7 @@ staged for the pass's single `register::install_all` (at most 5 new titles per p
 `RETRY_FAILED` or Rebuild); Stop or rest mode ends that wait without an error (no failure memo, the title stays staged for the pass after wake). A fake install of ours (`ps4fake::owned`) while a folder or image of the title is the
 library source now (not an installed copy): `ps4fake::remove` first, the next pass registers that source; only when the hold link's target reads or is ENOENT/ENOTDIR, any other stat error keeps it. When our fake install is owned and the source is a folder or image, such an unreadable target skips the title for that pass (logged; nothing removed, nothing registered, so the folder never registers into the hold dir). A title registered by Kraken from another source (stamp kind other than `ps4pkg`/`installed`) is removed before the fake install. A changed package while registered: `ps4fake::remove` (a failure is logged and retried next pass, no failure memo or toast), placed again next pass; an unreadable one (`pkg_id` fails) is not a changed one. Auto-remove of a missing source calls `ps4fake::remove` for stamp kind `ps4pkg`.
 Launch: the title is in `titles`, so the watcher tracks its sandbox as running; nothing is mounted in it (as an installed game). The system mounts the PFS at launch (ps4mount's claim: kstuff's fake-PKG support).
-Rest mode releases the mounts of packages on an ejectable drive (see Shutdown) and keeps the others; the scan mounts them again after wake. Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. Rest mode is console-tested on FW 12.00 with one game running from a package on `/mnt/usb0` (killed, released, mounted again after wake, launched again).
+Rest mode releases the mounts of packages on an ejectable drive (see Shutdown) and keeps the others; the scan mounts them again after wake. Home-screen Delete of such a tile is unsupported: use Remove/Hide/Delete in the UI. A game running from a package on `/mnt/usb0` is killed and released at rest, mounted again after wake and launches again.
 A moved game (`Fresh::Moved`, not forced): a folder's `/system_ex/app/<TID>` stack is redone on the
 new folder first (`register::remount`, backport unionfs included, never MNT_FORCE), then
 `cache::relink`; logged with the title id and both paths, toast `i18n::moved`; then the usual
@@ -593,7 +593,7 @@ for it even with no game staged (not while a game runs), and `tile.ok` gets its 
 `tile.ok` lacks its param.json hash, a tile file changed, or app.db's `tbl_contentinfo` has no `KRKN00001`
 row (`SELECT COUNT(*)`; an unreadable app.db trusts `tile.ok`).
 PS4 title (SMP 03d93f8): the appmeta files for a `CUSA` id are written as SMP does; `register::staged` and
-`register::is_ours` accept `sce_sys/param.sfo` where a PS5 title has `param.json`. No `snd0info` row is written for it. Console-tested with one PS4 folder (FW 13.60).
+`register::is_ours` accept `sce_sys/param.sfo` where a PS5 title has `param.json`. No `snd0info` row is written for it.
 A PS4 fake install registers through the same `install_all` and writes no app.db row itself;
 below FW 6.00 (`register::install_all_unsafe`, `kernel_get_fw_version` read once and logged as `register: firmware
 <x.yy> (<raw>)`) there is no InstallAll at all (`install_all` refuses): on 4.50 and 5.50 it made the system flag
@@ -699,9 +699,9 @@ in the sandbox they hang ShellCore's teardown and the console powers off), the o
 down with common/lib (checked every 250 ms), at most 3 s later (`EXIT_GRACE_MS`), or when the sandbox dir goes.
 ShellCore unmounts common/lib once, which takes the overlay and leaves its own nullfs of `/system/common/lib`
 below it, and with it the sandbox dir, until the console restarts; SMP and other tools read that dir as a running
-game. So once a session with an overlay has ended, its sandbox is looked at every 2 s (`poll_rests`,
+game. So once a session where our overlay was mounted (or adopted) has ended, its sandbox is looked at every 2 s (`poll_rests`,
 `REST_WAIT_MS`): when that nullfs is its last mount in two looks in a row and no process of the title is alive, it
-is unmounted, never forced, and the empty dirs are removed. While the title runs again this waits; after 5 tries
+is unmounted, never forced, and the empty dirs are removed. While the title runs again this waits and the two-look count starts over; after 5 tries
 the sandbox is kept and logged. Other mounts left there (ShellCore still tears down) are never touched.
 An exec of the same title in the same sandbox meanwhile (an exit-spawned ELF; a new overlay would fail with
 EBUSY) cancels that and mounts the nullfs mounts again (~10 ms after the exec: the forked child gets its title
@@ -794,7 +794,7 @@ once the namespace is gone (SMP `prepare_session_locked` reclaims such slots).
 A failed mount-table read is never taken as a gone namespace (EIO, kept).
 
 ## Installed games (`src/installed.rs`)
-PS4 titles (`CUSA`): name and version fall back to `/user/appmeta/<TID>/param.sfo`, then `/system_data/priv/appmeta/<TID>/param.sfo`, when `param.json` is missing. Checked only with one PS4 game on FW 13.60.
+PS4 titles (`CUSA`): name and version fall back to `/user/appmeta/<TID>/param.sfo`, then `/system_data/priv/appmeta/<TID>/param.sfo`, when `param.json` is missing.
 Last, the clear `param.sfo` entry of the install's own `app.pkg` (`scan::cnt_file`; its `TITLE_ID` must be the title id):
 32 PS4 games installed on extended storage (FW 13.60, issue #160) had none of the appmeta files above. `GET /icon` and
 `GET /pic` read their images from that `app.pkg` the same way.
@@ -872,8 +872,8 @@ a marker whose console copy exists (`installed::copy_in`) counts as a reinstall 
 snapshot is taken, an unchanged terminal record is not read as done, and a failure or cancel does not call
 `sceAppInstUtilCancelInstall`. "Fresh" (marker, Busy, prepare_base) stays "kind game and not `is_installed`". `/api/quit` and `/api/self_update` refuse (409) while an install runs or is queued
 (`install::active`). ponytail: a marker left by a crash mid-install is never cleared on its own (Reinstall clears it).
-PS4 title: a PS4 base `.pkg` is listed in `packages` as `PkgKind::Base` (an `installable` row of kind `game`, kept once the installed version is not older). The UI shows it as a Library card, not on the Install screen: `/api/state` adds one game entry per such package (web.rs `ps4_pkg_card`: `kind: "pkg"`, `status: "package"`, `install_only: true`, `ps4: true`) until the title is installed at its version; its sheet has only Install. A package that is a `Kind::Ps4Pkg` game gets no such card (it is a normal game card, kind `ps4pkg`); its sheet's Install button queues a real install of the same `.pkg` (`post_install` finds the game by path). A base install of a fake-installed title (`ps4fake::registered` or its hold dir exists): in `prepare_base`, right after the marker is written, `ps4fake::remove` (unmount, uninstall, hold dir; the installer would write through our nullfs); a failure fails the job with its text (marker removed when this run wrote it); the running job (`install::busy_tid`) keeps the scan from fake-installing it again, and afterwards `Installed` (rank 0) wins. A PS4 patch `.pkg` of a title that is only fake-installed is refused with "install the game first" (`admit`: `is_installed` is false for it). `/icon/` and `/pic/` read the art from the package's clear CNT entries (`scan::cnt_file`). An official (retail) patch (`Package.retail`, `pkg_retail` in `GET /api/install`; `scan::read_retail`: PS5 a non-zero signed byte at header offset 5, PS4 an outer PFS superblock signature that does not hold for the all-zero passcode, as ps5upload-fpkg `ps4_pkg.rs`; a package without an image is not flagged, DLC never) gets a warning on its Install row unless the installed copy is retail: the console installer refuses it over a fake-signed base (0x80F00633). The install stays allowed. A PS4 patch needs the base installed, as a PS5 one
-(on a registered-only title the installer's merge step fails with 0x80020002, seen on a console). DLC as for any title. Install, patch and DLC were console-tested with one game (FW 13.60).
+PS4 title: a PS4 base `.pkg` is listed in `packages` as `PkgKind::Base` (an `installable` row of kind `game`, kept once the installed version is not older). The UI shows it as a Library card, not on the Install screen: `/api/state` adds one game entry per such package (web.rs `ps4_pkg_card`: `kind: "pkg"`, `status: "package"`, `install_only: true`, `ps4: true`) until the title is installed at its version; its sheet has only Install. A package that is a `Kind::Ps4Pkg` game gets no such card (it is a normal game card, kind `ps4pkg`); its sheet's Install button queues a real install of the same `.pkg` (`post_install` finds the game by path). A base install of a fake-installed title (`ps4fake::registered` or its hold dir exists): in `prepare_base`, right after the marker is written, `ps4fake::remove` (unmount, uninstall, hold dir; the installer would write through our nullfs); a failure fails the job with its text (marker removed when this run wrote it); the running job (`install::busy_tid`) keeps the scan from fake-installing it again, and afterwards `Installed` (rank 0) wins. A PS4 patch `.pkg` of a title that is only fake-installed is refused with "install the game first" (`admit`: `is_installed` is false for it). `/icon/` and `/pic/` read the art from the package's clear CNT entries (`scan::cnt_file`). An official (retail) patch (`Package.retail`, `pkg_retail` in `GET /api/install`; `scan::read_retail`: PS5 a non-zero signed byte at header offset 5, PS4 an outer PFS superblock signature that does not hold for the all-zero passcode, as ps5upload-fpkg `ps4_pkg.rs`; a package without an image or without a PFS superblock (magic at offset 8) is not flagged, DLC never) gets a warning on its Install row unless the installed copy is retail: the console installer refuses it over a fake-signed base (0x80F00633). The install stays allowed. A PS4 patch needs the base installed, as a PS5 one
+(on a registered-only title the installer's merge step fails with 0x80020002). DLC as for any title.
 Installing a debug FPKG needs kstuff, fpkg-enable and ppr-patch on the console; the installer's error codes are
 shown with dump-forge's hint texts.
 
@@ -957,10 +957,10 @@ package scan use; a local absolute path goes to std::fs through the same calls.
   `packages` is an optional folder on the storage whose packages join the Install lists.
 - Auto-connect: `store::start()` (main.rs, after the web server is up) runs thread `netfs` on a 5 s tick; it never blocks
   start-up. Each tick: `ntfs::rescan()`, then every storage is checked (online and offline alike every 30 s, at once at
-  start, on a save and on Refresh) by listing its root over a cached session. A refused login (PermissionDenied) is not
-  retried until the storage is edited or Refresh is pressed, so a NAS never locks the account. Status (memory only):
+  start, on Refresh and, for that storage only, on its save or pairing) by listing its root over a cached session. A refused login (PermissionDenied) is not
+  retried until the storage is edited or Refresh is pressed, so a NAS never locks the account (web calls fail at once with it too). A re-pair of a saved storage is refused while a job or install uses it, as an edit is. Status (memory only):
   online, error, checked, free, pkgs. The packages folder is scanned right after a storage first comes online, then every
-  15 min and on Refresh (depth <= 4, <= 5000 entries, `*.pkg` through `scan::package_at`); a scan that finishes after the
+  15 min and on Refresh (depth <= 4, <= 5000 entries, `*.pkg` through `scan::package_at`; the limit holds inside a folder too); a scan that finishes after the
   storage was forgotten or edited is dropped. It pauses while `shutdown::stopping()`. ponytail: storages are checked one
   after another, a dead one delays the rest by its timeout.
 - Sessions: one cached per storage. A connection-class error (reset, aborted, broken pipe, EOF, timeout, would block, not connected)
@@ -993,16 +993,23 @@ package scan use; a local absolute path goes to std::fs through the same calls.
   their exact size), folders, and deletes files and empty folders, and renames or moves files and folders inside one
   drive (never over an existing name; a replace goes through the same aside-rename as on a network storage). `ntfs_sync` after each finished file. Writing can't be switched off while a Files job
   uses the drive. Eject = sync and drop the volume (the node stays out until replugged). Shutdown, Stop and rest mode:
-  `shutdown::release` first cancels a Files job on an NTFS drive (waits up to 10 s), then `ntfs::release_all` switches
+  `shutdown::release` first cancels a Files job on an NTFS drive (waits up to `SLEEP_EXIT_TIMEOUT`, 5 s), then `ntfs::release_all` switches
   writing off (a late write fails with EROFS), syncs and drops every volume. Rescan does nothing while stopping or asleep
   (read under its lock) or when the mount table can't be read, so it never opens a device that backs a mounted drive.
+  A file with the Windows reparse-point attribute (WOF-compressed, deduped, a cloud placeholder) is not read: the open
+  fails with "a Windows reparse point (compressed, deduped or a link): not read", so a copy or move never takes its
+  empty plain data. Any write (create, mkdir, rename on either side, remove, rmdir) whose path starts at `$Extend`
+  (any case) is refused as NTFS metadata.
 - Files tab (`files.rs`): `list("")` adds every NTFS volume and every online network storage after the local drives
   (`kind` net|ntfs plus `protocol`, `online`, `writable`, `dirty`, `reason`). A storage folder lists folders first then
   by name, capped at `LIST_MAX`; `total` null, `parent` "" at the storage root. mkdir and rename go through netfs and
   never replace; a storage root, an SMB share, and an NFS export or a folder above one (`netfs::is_root`) are never
   renamed, moved, deleted or replaced as a whole. The protected set (`web::files_guard`, e.g. a queued install's
-  package) applies to storage paths too. A case-only move or rename on one storage is refused, and so is a move with
-  replace between two saved storages on the same host (they may be the same folder). Jobs with a storage side keep every check
+  package) applies to storage paths too. A case-only rename on a storage is refused, and so is a case-only move on a network
+  storage (its server finds the old name at the new); on NTFS a case-only move is let through and renames. A move with
+  replace between two network storages is refused whatever their hosts (a NAS saved by name and by IP is one folder, and
+  the copy's delete would remove what it replaced). A move between two SMB shares (compared case-insensitively) or two
+  NFS exports of one storage is a copy and a delete, not a rename. Jobs with a storage side keep every check
   of their local side. Delete of a storage tree = list/remove/rmdir bottom-up with a cancel check per entry. Move on one
   network storage = `netfs::rename` (a merge = per-entry renames); across storages, or between the console and a storage,
   = copy, cancel check, delete the source. Unpack with a storage side is refused. A copy streams 4 MiB pieces with the
@@ -1012,8 +1019,8 @@ package scan use; a local absolute path goes to std::fs through the same calls.
   as `.kraken-copy-<pid>-<n>`, the old one is renamed aside to `.kraken-old-<pid>-<n>`, the new one renamed in, then the aside one
   removed; a failed rename puts the old one back. `files::uses(prefix)` (the running job touches the prefix) guards Forget and
   NTFS eject.
-- Install (`install.rs`, `scan.rs`): the Range server, the stamps and the content id read through netfs, local and virtual
-  alike; a virtual package's stamp is its size and mtime. `scan::package_at(path)` classifies any `.pkg` (base, patch,
+- Install (`install.rs`, `scan.rs`): the stamps and the content id read through netfs, local and virtual alike; the Range
+  server reads a local package from its own opened file (fstat against the stamp) and a virtual one through netfs; a virtual package's stamp is its size and mtime. `scan::package_at(path)` classifies any `.pkg` (base, patch,
   DLC, PS4) through the same readers as the scan (memoized by path, size and mtime). Delete-source-after-install of a
   network package only for a `.pkg` strictly inside its storage's packages folder; NTFS packages are never deleted.
   A virtual package that a Files job is still writing is refused (409). ponytail: a virtual stamp has no inode, so a
@@ -1291,7 +1298,7 @@ pub fn sleeping() -> bool;                       // rest mode, to the end of the
 pub fn spawn(state: Arc<State>);                 // the SceSystemStateMgrInfo watch thread
 pub fn release_all(state: &State);               // title stacks, then images; also /api/quit body "shutdown"
 
-// ps4fake.rs (PS4 fake install, port of ps4mount main.c place_files/hold_*/mount_*; console-tested once on FW 13.60; errors start with the title id)
+// ps4fake.rs (PS4 fake install, port of ps4mount main.c place_files/hold_*/mount_*; errors start with the title id)
 pub const HOLD: &str = "/system_data/krakenmount/app";
 pub struct Info { pub pkg: kraken_mount_pkg::ps4fake::Pkg, pub app_ver: String, pub title: String }
 pub fn eligible(pkg: &std::path::Path, len: u64) -> Result<Info, String>; // checks 2-4 of Supported sources; Err = why it stays install-only

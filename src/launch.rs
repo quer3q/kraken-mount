@@ -402,6 +402,8 @@ struct Session {
     seen: u64,
     /// A fake-signed launch not exec'd yet: the exec, or its absence, is the kstuff verdict.
     kstuff: bool,
+    /// A layer of ours was mounted or adopted on common/lib: only then does the end get a Rest.
+    overlaid: bool,
 }
 
 /// An installed title's nsfs.rs redirects: the backport's loose files, and with hide_ampr
@@ -439,7 +441,7 @@ impl Session {
             .filter(|w| w.backport.is_some() || w.hide_ampr);
         Session {
             tid: tid.to_string(), lib: None, srcs, layers: Vec::new(), data: Vec::new(), made: Vec::new(), drives: None, drive_tries: Vec::new(), ready: None, pids: Vec::new(), cleanup: None, kept: false, no_game: false, grace: None, no_pid: false,
-            exits: Vec::new(), backport, redirected: None, seen: now_ms(), kstuff: !ps4 && fake_signed(tid, installed),
+            exits: Vec::new(), backport, redirected: None, seen: now_ms(), kstuff: !ps4 && fake_signed(tid, installed), overlaid: false,
         }
     }
 
@@ -524,6 +526,7 @@ impl Session {
         match top_mount(lib) {
             Ok(t) if t.on == lib && t.fstype == "unionfs" => {
                 self.layers.push(t.fsid);
+                self.overlaid = true;
                 tlog!("{} overlay MOUNTED ({why}, nmount {} ms): {src} -> {lib}", self.tid, now_ms() - t0);
                 true
             }
@@ -794,8 +797,12 @@ impl Session {
                 if t.on == lib {
                     match self.srcs.iter().position(|x| is_our_overlay(&t, x)) {
                         None if self.srcs.is_empty() => self.mount_bare(&lib),
-                        Some(i) if i + 1 == self.srcs.len() => tlog!("{tid} common/lib already has our overlay: {lib}"),
+                        Some(i) if i + 1 == self.srcs.len() => {
+                            self.overlaid = true;
+                            tlog!("{tid} common/lib already has our overlay: {lib}")
+                        }
                         Some(i) => {
+                            self.overlaid = true;
                             tlog!("{tid} common/lib has our layer {}; mounting the rest", self.srcs[i]);
                             self.mount(i + 1, "sandbox");
                         }
@@ -1155,6 +1162,7 @@ impl Watcher {
                 if let Some(src) = ours.iter().find(|x| is_our_overlay(m, x)) {
                     s.layers.push(m.fsid);
                     s.srcs.push(src.clone());
+                    s.overlaid = true;
                 }
             }
             // Ours only: from == the alias itself (ShellCore's own /data is from /user/data).
@@ -1397,6 +1405,7 @@ impl Watcher {
             s.ready = None;
         }
         let top = s.top_layer();
+        s.overlaid |= top.is_some();
         let on_top = top.is_some_and(|i| i + 1 == s.srcs.len());
         tlog!("{tid} exec pid={pid} sandbox={name}: overlay {}", if on_top { "already there" } else { "MISSING" });
         s.grace = None;
@@ -1587,7 +1596,7 @@ impl Watcher {
         for name in done {
             if let Some(s) = self.sessions.remove(&name) {
                 s.recheck_exits();
-                if let Some(lib) = s.lib.filter(|_| !s.srcs.is_empty()) {
+                if let Some(lib) = s.lib.filter(|_| s.overlaid) {
                     self.rests.retain(|r| r.name != name);
                     self.rests.push(Rest { name, tid: s.tid.clone(), lib, next: now + REST_WAIT_MS, tries: 0, seen: false });
                 }
@@ -1619,11 +1628,15 @@ impl Watcher {
             r.next = now + REST_WAIT_MS;
             // Started again, in a sandbox of its own: no try is used up while it runs.
             if sessions.values().any(|s| s.tid == r.tid) || find_title_pid(&r.tid).is_some() {
+                r.seen = false;
                 return true;
             }
             r.tries += 1;
             let root = format!("{SANDBOX_ROOT}/{}", r.name);
-            let Some(all) = try_mounts() else { return r.tries < REST_TRIES };
+            let Some(all) = try_mounts() else {
+                r.seen = false;
+                return r.tries < REST_TRIES;
+            };
             let left = mounts_in(&all, &root);
             if left.is_empty() {
                 return false;

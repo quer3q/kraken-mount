@@ -296,7 +296,7 @@ fn process(
 /// Titles of a pass that get new PS4 fake-install files and an InstallAll (ps4mount batches 5).
 const PS4_BATCH: usize = 5;
 
-/// A fake-installed PS4 package (DESIGN.md PS4 fake install; console-tested on FW 13.60 with one game). `process` has already
+/// A fake-installed PS4 package (DESIGN.md PS4 fake install). `process` has already
 /// returned for a running title, so nothing of a running one is placed, mounted, unmounted or removed.
 #[allow(clippy::too_many_arguments)]
 fn process_ps4(

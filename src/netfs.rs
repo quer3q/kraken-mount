@@ -40,6 +40,18 @@ pub trait Fs: Send + Sync {
     fn is_root(&self, rel: &str) -> bool {
         rel.is_empty()
     }
+    /// The share or export `rel` sits under (\"\" when the storage has none): a rename can't cross two.
+    fn part(&self, _rel: &str) -> String {
+        String::new()
+    }
+}
+
+/// Whether two paths of one storage sit under one share or export (an unreachable storage counts as yes: the rename reports it).
+pub fn same_part(a: &str, b: &str) -> bool {
+    match (resolve(a), resolve(b)) {
+        (Ok((fs, ra)), Ok((_, rb))) => fs.part(&ra) == fs.part(&rb),
+        _ => true,
+    }
 }
 
 /// Random reads of one open file.

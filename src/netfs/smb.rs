@@ -81,6 +81,9 @@ impl Fs for Smb {
     fn is_root(&self, rel: &str) -> bool {
         !rel.contains('/')
     }
+    fn part(&self, rel: &str) -> String {
+        split(rel).0.to_ascii_lowercase()
+    }
 }
 
 struct SmbRead(smb::File);

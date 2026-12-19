@@ -70,6 +70,16 @@ impl Fs for Nfs {
     fn is_root(&self, rel: &str) -> bool {
         rel.is_empty() || self.0.exports().map_or(true, |ex| at_or_above(&ex, rel))
     }
+    fn part(&self, rel: &str) -> String {
+        // The longest export that holds `rel`.
+        let ex = self.0.exports().unwrap_or_default();
+        ex.iter()
+            .map(|e| e.trim_matches('/'))
+            .filter(|e| rel == *e || rel.strip_prefix(*e).is_some_and(|r| e.is_empty() || r.starts_with('/')))
+            .max_by_key(|e| e.len())
+            .unwrap_or_default()
+            .to_string()
+    }
 }
 
 struct NfsRead {

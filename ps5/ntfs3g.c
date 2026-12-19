@@ -406,6 +406,8 @@ int kntfs_open(kntfs_vol_t *v, uint64_t inode, kntfs_file_t **out) {
     if (v->vol) rc = neg();
   } else if (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) {
     rc = -EISDIR;
+  } else if (ni->flags & FILE_ATTR_REPARSE_POINT) {
+    rc = -EOPNOTSUPP; /* WOF-compressed, deduped or a link: the plain data is not the content */
   } else if (!(na = ntfs_attr_open(ni, AT_DATA, AT_UNNAMED, 0))) {
     rc = neg();
   } else if (!(f = calloc(1, sizeof *f))) {

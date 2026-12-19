@@ -17,7 +17,7 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
 - PS4 (CUSA) games, the ShadowMountPlus way: folders named by `sce_sys/param.sfo` (a `param.json` without a titleId does
   not count), images holding one. A fake-signed PS4 base `.pkg` is fake-installed the ps4mount way (`src/ps4fake.rs`: install
   files, an `app.pkg` symlink in `/system_data/krakenmount/app/<TID>`, nullfs over `/user/app/<TID>`, InstallAll; the system
-  mounts the PFS at launch). Kraken never mounts a PS4 PFS or LVD itself (console-tested: it fails, one option set panicked
+  mounts the PFS at launch). Kraken never mounts a PS4 PFS or LVD itself (it fails, and one option set panics
   the kernel). The Files tab can still unpack a PS4 `.pkg`; PS4 base, patch and DLC packages also install through the console
   installer (Install tab). A patch needs the base installed (on a registered-only title the installer fails with 0x80020002);
   a patch for a fake-installed title is not supported yet. Nothing else.

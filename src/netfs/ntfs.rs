@@ -444,6 +444,14 @@ impl NtfsFs {
             rc => Err(errno(rc)),
         }
     }
+    /// [`Self::writable`] and `rel` is no `$Extend` entry: its records have user numbers but are NTFS metadata.
+    fn writable_at(&self, rel: &str) -> io::Result<()> {
+        self.writable()?;
+        if rel.split('/').next().is_some_and(|c| c.eq_ignore_ascii_case("$Extend")) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "is NTFS metadata"));
+        }
+        Ok(())
+    }
     fn writable(&self) -> io::Result<()> {
         if self.0.writable() {
             Ok(())
@@ -457,7 +465,7 @@ impl NtfsFs {
         Ok((self.lookup(dir)?, cpath(name)?))
     }
     fn unlink(&self, rel: &str, want_dir: bool) -> io::Result<()> {
-        self.writable()?;
+        self.writable_at(rel)?;
         let (pino, cname) = self.parent(rel)?;
         let st = self.stat_ino(self.lookup(rel)?)?;
         if (st.is_dir != 0) != want_dir {
@@ -494,12 +502,13 @@ impl Fs for NtfsFs {
         match unsafe { kntfs_open(self.0.p, ino, &mut f) } {
             0 if !f.is_null() => Ok(Box::new(NtfsRead { size: unsafe { kntfs_file_size(f) }, f, _v: self.0.clone() })),
             0 => Err(errno(0)),
+            rc if rc == -libc::EOPNOTSUPP => Err(io::Error::new(io::ErrorKind::Unsupported, "a Windows reparse point (compressed, deduped or a link): not read")),
             rc => Err(errno(rc)),
         }
     }
 
     fn create(&self, rel: &str, size: u64) -> io::Result<Box<dyn WriteSeq>> {
-        self.writable()?;
+        self.writable_at(rel)?;
         let (pino, cname) = self.parent(rel)?;
         let mut f = std::ptr::null_mut();
         match unsafe { kntfs_create(self.0.p, pino, cname.as_ptr(), size, now(), &mut f) } {
@@ -510,7 +519,7 @@ impl Fs for NtfsFs {
     }
 
     fn mkdir(&self, rel: &str) -> io::Result<()> {
-        self.writable()?;
+        self.writable_at(rel)?;
         let (pino, cname) = self.parent(rel)?;
         let mut ino = 0u64;
         match unsafe { kntfs_mkdir(self.0.p, pino, cname.as_ptr(), now(), &mut ino) } {
@@ -521,7 +530,8 @@ impl Fs for NtfsFs {
 
     // Never replaces (EEXIST); kntfs_rename checks only a folder moved straight into itself.
     fn rename(&self, from: &str, to: &str) -> io::Result<()> {
-        self.writable()?;
+        self.writable_at(from)?;
+        self.writable_at(to)?;
         if to.starts_with(&format!("{from}/")) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "can't move a folder into itself"));
         }

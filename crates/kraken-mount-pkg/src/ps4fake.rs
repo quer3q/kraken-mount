@@ -6,7 +6,7 @@
 //! The two `ps4fake/pdb_*_template.bin` files are ps4mount's `tools/` templates.
 //!
 //! ps4mount took the formats from real installs on FW 13.20. The output is byte-identical to ps4mount's on the host (the
-//! test below); the files were accepted at launch on a FW 13.60 console (one game).
+//! test below).
 
 use alloc::format;
 use alloc::string::String;

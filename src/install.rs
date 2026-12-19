@@ -678,7 +678,7 @@ pub fn serve_conn(mut conn: TcpStream, head: &str) {
 }
 
 /// Answers one request; Ok(true) when the connection may carry another.
-fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(crate::netfs::Reader, Instant)>)
+fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(Src, Instant)>)
     -> std::io::Result<bool> {
     let Some(h) = parse_head(text) else { return not_found(conn, false) };
     let head_only = h.method == "HEAD";
@@ -721,17 +721,32 @@ fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(cr
     Ok(h.keep)
 }
 
+/// The served package as opened: a local file keeps its fd, so fstat proves which file it is.
+enum Src {
+    Local(File),
+    Net(crate::netfs::Reader),
+}
+
 /// Sends bytes `start..end`, marking each chunk covered. The file is opened once per connection
 /// and checked against the job's stamp then and every RECHECK.
-fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(crate::netfs::Reader, Instant)>, start: u64, end: u64)
+fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(Src, Instant)>, start: u64, end: u64)
     -> std::io::Result<()> {
     let changed = || format!("{} changed while it was being installed", srv.path.display());
     match file {
         Some(_) => {}
         None => {
-            let f = crate::netfs::open(&srv.path.to_string_lossy()).map_err(|e| srv.fail(format!("open: {e}")))?;
+            let p = srv.path.to_string_lossy();
+            let (f, same) = if crate::netfs::is_virtual(&p) {
+                let f = crate::netfs::open(&p).map_err(|e| srv.fail(format!("open: {e}")))?;
+                let same = f.size() == srv.stamp.2;
+                (Src::Net(f), same)
+            } else {
+                let f = File::open(&srv.path).map_err(|e| srv.fail(format!("open: {e}")))?;
+                let m = f.metadata().map_err(|e| srv.fail(format!("stat: {e}")))?;
+                (Src::Local(f), Stamp(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == srv.stamp)
+            };
             // Stamped after the open: a file replaced before it shows a new stamp.
-            if f.size() != srv.stamp.2 || stamp(&srv.path).ok().as_ref() != Some(&srv.stamp) {
+            if !same || stamp(&srv.path).ok().as_ref() != Some(&srv.stamp) {
                 return Err(srv.fail(changed()));
             }
             *file = Some((f, Instant::now()));
@@ -753,7 +768,10 @@ fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(crate::netfs::Re
             *checked = Instant::now();
         }
         let want = usize::try_from(end - at).map_or(SEND_CHUNK, |n| n.min(SEND_CHUNK));
-        scan::read_exact_at(f, &mut buf[..want], at).map_err(|e| srv.fail(format!("read at {at}: {e}")))?;
+        match f {
+            Src::Local(f) => std::os::unix::fs::FileExt::read_exact_at(f, &mut buf[..want], at),
+            Src::Net(f) => scan::read_exact_at(f, &mut buf[..want], at),
+        }.map_err(|e| srv.fail(format!("read at {at}: {e}")))?;
         conn.write_all(&buf[..want])?;
         let mut live = srv.live();
         live.coverage.add(at, at + want as u64);

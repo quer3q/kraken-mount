@@ -1301,7 +1301,7 @@ fn presence(games: &[Game]) -> Vec<[bool; 3]> {
     };
     games.iter().zip(registered).map(|(g, registered)| {
         let (tid, path) = (&g.src.title_id, g.src.path.exists());
-        // A fake-installed PS4 title has no /system_ex/app stack (console-tested on FW 13.60).
+        // A fake-installed PS4 title has no /system_ex/app stack.
         if g.src.kind == Kind::Ps4Pkg {
             return [crate::ps4fake::registered(tid), crate::ps4fake::mounted(tid), path];
         }

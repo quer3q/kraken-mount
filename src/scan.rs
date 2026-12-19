@@ -588,12 +588,16 @@ fn read_retail(path: &Path, len: u64) -> io::Result<bool> {
     let Ok(cid) = std::str::from_utf8(&id[..id.iter().position(|&b| b == 0).unwrap_or(36)]) else { return Ok(false) };
     let mut sb = [0u8; 0x5A0];
     read_exact_at(&f, &mut sb, at)?;
+    // No PFS superblock (ps4_pkg.rs PFS_MAGIC, le64 at 8): not a signature that fails, so not flagged.
+    if u64::from_le_bytes(sb[8..16].try_into().unwrap()) != 20_130_315 {
+        return Ok(false);
+    }
     Ok(!kraken_mount_pkg::ps4fake::zero_passcode_signed(cid, flags, &sb))
 }
 
 /// A PS4 base package that can be fake-installed (ps4fake.rs, design section 2) as a game source, else None: it stays an
 /// install-only package. The eligibility check is `ps4fake::eligible`'s, memoized there; the reason is logged once per
-/// (path, size, mtime, reason). Console-tested on FW 13.60 with one game.
+/// (path, size, mtime, reason).
 fn ps4_pkg(path: &Path, size: u64, mtime: SystemTime, class: &PkgClass) -> Option<Source> {
     static LOGGED_WHY: OnceLock<Mutex<HashSet<(PathBuf, u64, SystemTime, String)>>> = OnceLock::new();
     if class.0 != PkgKind::Base || !ps4(&class.2) {
