@@ -403,7 +403,9 @@ when the read-back differs; it writes the stock value back and ends when `fan_on
 retried every 3 s for a minute, then left to `restore_on_stop`); `POST /api/settings` and each scan pass's config reload
 call `fan::sync` again). Then the launch watcher thread (started
 again after a `kevent` failure, 2 s or up to 60 s while it keeps failing at once; it adopts every sandbox
-with our layers or sandbox mounts, or a running title of ours, and republishes `running`. A game launched in
+with our layers or sandbox mounts, or a running title of ours, and republishes `running`. A writable `/app0` it takes only
+over a read-only one, where `mount_app0` puts its own: one that is writable without us is the system's (seen for homebrew folders, whoever
+launched them) and stays mounted at exit. A game launched in
 that gap is adopted without an overlay). Then `start::fast_start` (see Fast start below). Loop every `scan_interval_seconds` or on
 wake: reload config, scan (sources in `exclude` skipped, see Settings; a source excluded while the pass runs is skipped before its build/register), then for each game: freshness check, build if stale or forced,
 register (once per run, and after every rebuild), status `ready`. Once per run per title, `cache::fix_access` opens up the cache and the

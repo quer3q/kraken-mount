@@ -215,6 +215,23 @@ fn try_mounts() -> Option<Vec<Top>> {
     }
 }
 
+/// The writable nullfs of `from` at `path` that `Session::mount_app0` made, from `all` (oldest first):
+/// one over a read-only mount of `path`, the only place mount_app0 puts it. A writable /app0 with
+/// nothing read-only under it is the system's own (seen for homebrew folders, whoever launched them):
+/// unmounted by an adopted session at exit, it powered the console off (CE-108262-9).
+fn our_app0(all: &[Top], path: &str, from: &str) -> Vec<libc::fsid_t> {
+    let mut over_ro = false;
+    let mut ours = Vec::new();
+    for m in all.iter().filter(|m| m.on == path) {
+        if m.rdonly {
+            over_ro = true;
+        } else if over_ro && m.fstype == "nullfs" && m.from == from {
+            ours.push(m.fsid);
+        }
+    }
+    ours
+}
+
 /// SMP sandbox_mount_matches(overlay = true): a unionfs whose source (minus "<above>:") is `src`.
 fn is_our_overlay(t: &Top, src: &str) -> bool {
     t.fstype == "unionfs" && t.from.strip_prefix("<above>:").unwrap_or(&t.from) == src
@@ -1179,11 +1196,12 @@ impl Watcher {
                 s.data.push((path.clone(), m.fsid));
             }
             // Our writable /app0 before /app0/kraken (data unmounts last-in first). Not for an
-            // installed title: its /app0 can be the system's own rw nullfs.
+            // installed title: its /app0 can be the system's own rw nullfs. Nor for any other /app0
+            // that is writable without us (`our_app0`), as a homebrew folder's is.
             let (path, from) = (format!("{root}/app0"), format!("/system_ex/app/{tid}"));
             if titles.contains(&tid) && !matches!(crate::cache::stamp_kind(&tid).as_deref(), Some(crate::cache::STAMP_INSTALLED | crate::cache::STAMP_PS4PKG)) {
-                for m in all.iter().filter(|m| m.on == path && m.fstype == "nullfs" && m.from == from && !m.rdonly) {
-                    s.data.push((path.clone(), m.fsid));
+                for fsid in our_app0(all, &path, &from) {
+                    s.data.push((path.clone(), fsid));
                 }
             }
             let pkg_dir = crate::cache::pkg_source(&tid)
