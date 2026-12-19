@@ -159,11 +159,15 @@ ps4mount's own output. `src/ps4fake.rs` calls it (PS4 fake install, below); `sfo
 | `/system_data/krakenmount/app/<TID>/` | PS4 fake install hold dir (`ps4fake::HOLD`; under /system_data because /user holds no symlinks): `app.pkg` (a symlink to the `.pkg`), `app.json`, `app.pbm`(+`.backup`), `app.xml`; nullfs-mounted over `/user/app/<TID>`. Beside it the files a PS4 install leaves (`/user/appmeta/<TID>`, `/system_data/priv/appmeta/<TID>`, `/user/license/fake<P>.rif`/`.idx`, `/system_data/playgo/<TID>/pfs.pbm`, `/user/playgo/app/<CID>/00/d0.pdb`+`d1.pdb`), all written by `ps4fake::place`; only the hold dir is deleted by Kraken |
 | `/data/krakenmount/scan_memo.json` | disk copy of the scan's read memos (`src/memo.rs`, Fast start): `{v, ver, lang, e: {"<kind>\|<path>": [size, mtime secs, mtime nanos, value]}}`; written through `.tmp` + rename at the end of a scan that added an entry; ignored when missing, corrupt, of another format `v`, payload version or title language |
 | `/data/krakenmount/last_pass.json` | the last full pass's library (Fast start): `{key: {v, ver, lang, paths, depth, backports}, games, duplicates, packages, ready: [TID]}`; written through `.tmp` + rename after a full pass when it changed; ignored when missing, corrupt or written for another `key` |
+| `/data/krakenmount/network.json` | saved network storages (0600; passwords and the FLINK pairing secrets in it, never returned by the API), see Network storages and NTFS |
+| `/data/krakenmount/connect/node.key` | this console's FLINK identity for Dump Forge pairing (32 random bytes, 0600, made on first use) |
 | `/data/krakenmount/installing/<TID>` | empty marker of a base install handed to the console installer and not reported done yet (Installed games) |
 
 ## Drives and scan roots (`src/storage.rs`)
 Drives: `/data` (label "Internal") always, plus each of `/mnt/usb0..7` ("USB n+1") and
-`/mnt/ext0..1` ("Extended n") that is a mount point (statfs `f_mntonname == path`).
+`/mnt/ext0..1` ("Extended n") that is a mount point (statfs `f_mntonname == path`). The Storage screen groups them in
+three tabs: Console (`/data`, `/mnt/ext1`), USB (`/mnt/usbN`, `/mnt/ext0` and NTFS volumes) and Network (saved storages);
+see "Network storages and NTFS".
 Default scan roots: SMP `SM_DEFAULT_SCAN_PATHS_INITIALIZER` order, only for drives present
 (`/data/homebrew`, `/data/etaHEN/games`, ext `homebrew`/`etaHEN/games`, usb `homebrew`, usb `etaHEN/games`,
 usb roots, ext roots). `scanpath=` lines in config replace them.
@@ -883,7 +887,8 @@ reboot. Not in the game's cache: for a pkg the cache is /app0, so the game would
 Browse, make a folder, and copy / move / unpack / delete as one job at a time (`JOB`; a second start is 409, as is a
 start in rest mode; mkdir and rename stay out of the running job's paths).
 Changes only on `/data`, `/mnt/usbN` and `/mnt/extN` (listing too), and only while a drive is mounted there (an
-unplugged `/mnt/usbN` is a folder on the system disk); one entry at a time, no include/exclude here.
+unplugged `/mnt/usbN` is a folder on the system disk); one entry at a time, no include/exclude here. NTFS volumes and
+network storages (`ntfs://`, `net://`) are served too: see "Network storages and NTFS" for their rules.
 A target that exists is refused (`already exists; nothing is replaced`) unless the job asks `replace`.
 
 - Refused for every change (`rule`, `check`, `target`): a path that is not plain absolute (`..`), outside those
@@ -910,7 +915,7 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
   a clashing folder merged recursively); any other clash (a link, a special file, a file vs a folder, the source
   itself, a folder holding the source) refuses before anything changes. Each replaced file is refused as a delete
   (`check` with change); each folder merged into must be on the target's drive and pass `rule`. A copy writes a
-  replaced file beside it (`.kraken-copy-<pid>`, removed on failure) and renames it over; a new entry is never put
+  replaced file beside it (`.kraken-copy-<pid>-<n>`, removed on failure) and renames it over; a new entry is never put
   over one that appeared since the plan; a failed merge keeps what it already moved or copied.
 - Listing: `free`/`total` of the folder's drive (statfs); `mounted` per entry: at a `files_guard` path, or a file
   (not a link) whose ShadowMount+ stem is mounted (every image when its mounts can't be read).
@@ -924,6 +929,88 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
   a mount at the start); a stop leaves what is left. Errors name the path (log and job).
 - The job: `{id, op, from, to, state: running|done|error|cancelled, done_bytes, total_bytes, done_files,
   total_files, current, error}`; the last one stays until the next starts. `/api/quit` is 409 while one runs.
+
+## Network storages and NTFS (`src/netfs.rs`, `src/netfs/`)
+
+Two kinds of storage outside the console's mounted file system, served by one set of calls (`netfs::list`, `stat`,
+`open`, `create`, `mkdir`, `rename`, `remove`, `rmdir`, `free_space`) that the Files tab, the install server and the
+package scan use; a local absolute path goes to std::fs through the same calls.
+
+- Paths: `net://<id>/<rel>` (a saved network storage, `id` = `n1`..) and `ntfs://<vol>/<rel>` (an NTFS volume, `vol` = its
+  device name: `da1s1`, `da1p2`, `da1`). One trailing `/` is ignored; an empty, `.` or `..` part, or one holding `\` or
+  NUL, is refused. A name a server lists that is not one plain component is left out of listings shown to the user and
+  of the package scan; a Files job that meets one fails before changing anything (`netfs::list_raw`). Server-side links
+  (SMB reparse points, FTP entries that are neither file nor folder, NFS symlinks and special files) are never listed,
+  so no walk follows one.
+- Saved storages (`store.rs`): `/data/krakenmount/network.json` (0600), a JSON array of at most 9 `{id, name, protocol
+  smb|ftp|nfs|flink, host, port (0 = 445/21/2049/9883), user, pass, packages, flink}`. The password and the FLINK record
+  are never returned by an API or logged. An edit keeps the saved password only when protocol, host and port are unchanged;
+  an edit or a Forget takes `install::hold_drive("net://<id>/")` first and is refused (409) while a Files job uses it.
+  `packages` is an optional folder on the storage whose packages join the Install lists.
+- Auto-connect: `store::start()` (main.rs, after the web server is up) runs thread `netfs` on a 5 s tick; it never blocks
+  start-up. Each tick: `ntfs::rescan()`, then every storage is checked (online and offline alike every 30 s, at once at
+  start, on a save and on Refresh) by listing its root over a cached session. A refused login (PermissionDenied) is not
+  retried until the storage is edited or Refresh is pressed, so a NAS never locks the account. Status (memory only):
+  online, error, checked, free, pkgs. The packages folder is scanned right after a storage first comes online, then every
+  15 min and on Refresh (depth <= 4, <= 5000 entries, `*.pkg` through `scan::package_at`); a scan that finishes after the
+  storage was forgotten or edited is dropped. It pauses while `shutdown::stopping()`. ponytail: storages are checked one
+  after another, a dead one delays the rest by its timeout.
+- Sessions: one cached per storage. A connection-class error (reset, aborted, broken pipe, EOF, timeout, would block, not connected)
+  drops that session (by identity, so a late error of an old one keeps a newer); the next call reconnects. A storage
+  found offline in the last 30 s fails a web request at once instead of waiting on the dead server.
+- SMB (ps5-dump-forge-smb, SMB2 2.0.2/2.1, guest without a user): root = the shares, `<share>/<path>`, rename inside one
+  share. FTP (ps5-dump-forge-ftp, plain FTP, EPSV): reads by REST+RETR on the shared control connection, an upload on its
+  own; no free space. NFS (ps5-dump-forge-nfs, v4.1 then v3): root = the exports as a folder tree (`/srv/nfs` shows as
+  `srv` > `nfs`), or the server's tree when it exports `/`.
+- Dump Forge (`flink.rs`, ps5-dump-forge-flink): Kraken Mount pairs as a FLINK v2 requester only (it dials, never
+  listens; local addresses only). Identity `/data/krakenmount/connect/node.key` (32 random bytes, 0600; key id = Dump
+  Forge's BLAKE3 derivation); Hello name "Kraken Mount", platform "ps5", port 0. `pair(host, port)` (thread `pair`):
+  refused when 9 storages are saved and none is that host:port (the peer would keep a pairing we can't save); the
+  commit/reveal handshake, the six-digit check number shown while the Dump Forge user approves (peer timeout 60 s, ours
+  65 s), one `info` request, then the storage is saved with `{id: peer key id, secret, platform}`. States connecting,
+  waiting, done, denied, failed, cancelled; one pairing at a time, a newer `pair` call is never touched by an older thread.
+  A re-pair needs Kraken Mount forgotten on the Dump Forge first. A session keeps one control connection, pinged every
+  4 s. Files: list `fs_list` (links and special files left out), stat `stat`, open `read_open` + lane `read`s (8 MiB max,
+  BLAKE3-checked) + `read_close`, create = `create` of `.<name>.kraken-part`, lane `write`s (one in flight; a lane idle
+  6 s is joined again), `sync`, `close`, `rename` to the name; dropped unfinished = `remove`; mkdir `mkdir`, rename
+  `move_path` (no replace), remove/rmdir `delete_path` (rmdir only for an empty folder). Requests from the peer are refused.
+  ponytail: a write whose session drops is not resumed (Dump Forge reattaches), the copy fails.
+- NTFS (`ntfs.rs` over NTFS-3G through `ps5/ntfs3g.c`, built from a pinned source with `vendor/ntfs-3g`'s patch; raw disk
+  and partition scan from the vendored PS5-NTFS-BROWSER `bdev`/`part`, `vendor/ntfs-browser`, byte for byte; SHA256SUMS
+  checked by `ps5/build.sh`): every rescan lists `/dev/da<N>*` nodes that back no mounted file system (the mount table's
+  `f_mntfromname`), reads the partition table and NTFS boot sectors and mounts each NTFS partition. A node without NTFS, or
+  a second view of a mounted volume, is not probed again until it disappears; one that can't be opened is retried 5 times.
+  A clean volume is writable by default; a dirty, hibernated or pending-journal one stays read-only with the driver's
+  reason; the USB tab's switch turns writing on (refused with the reason) or off (flushes). The driver creates files (at
+  their exact size), folders, and deletes files and empty folders, and renames or moves files and folders inside one
+  drive (never over an existing name; a replace goes through the same aside-rename as on a network storage). `ntfs_sync` after each finished file. Writing can't be switched off while a Files job
+  uses the drive. Eject = sync and drop the volume (the node stays out until replugged). Shutdown, Stop and rest mode:
+  `shutdown::release` first cancels a Files job on an NTFS drive (waits up to 10 s), then `ntfs::release_all` switches
+  writing off (a late write fails with EROFS), syncs and drops every volume. Rescan does nothing while stopping or asleep
+  (read under its lock) or when the mount table can't be read, so it never opens a device that backs a mounted drive.
+- Files tab (`files.rs`): `list("")` adds every NTFS volume and every online network storage after the local drives
+  (`kind` net|ntfs plus `protocol`, `online`, `writable`, `dirty`, `reason`). A storage folder lists folders first then
+  by name, capped at `LIST_MAX`; `total` null, `parent` "" at the storage root. mkdir and rename go through netfs and
+  never replace; a storage root, an SMB share, and an NFS export or a folder above one (`netfs::is_root`) are never
+  renamed, moved, deleted or replaced as a whole. The protected set (`web::files_guard`, e.g. a queued install's
+  package) applies to storage paths too. A case-only move or rename on one storage is refused, and so is a move with
+  replace between two saved storages on the same host (they may be the same folder). Jobs with a storage side keep every check
+  of their local side. Delete of a storage tree = list/remove/rmdir bottom-up with a cancel check per entry. Move on one
+  network storage = `netfs::rename` (a merge = per-entry renames); across storages, or between the console and a storage,
+  = copy, cancel check, delete the source. Unpack with a storage side is refused. A copy streams 4 MiB pieces with the
+  same progress and Stop as a local copy, checks free space when known, removes the partial target on failure or Stop
+  (not when the name was taken meanwhile by another file), and creates console files 0777 and fsyncs them. Replacing a
+  file on a network storage (a copy, or a merge on one storage) never leaves the target missing: the new file is written
+  as `.kraken-copy-<pid>-<n>`, the old one is renamed aside to `.kraken-old-<pid>-<n>`, the new one renamed in, then the aside one
+  removed; a failed rename puts the old one back. `files::uses(prefix)` (the running job touches the prefix) guards Forget and
+  NTFS eject.
+- Install (`install.rs`, `scan.rs`): the Range server, the stamps and the content id read through netfs, local and virtual
+  alike; a virtual package's stamp is its size and mtime. `scan::package_at(path)` classifies any `.pkg` (base, patch,
+  DLC, PS4) through the same readers as the scan (memoized by path, size and mtime). Delete-source-after-install of a
+  network package only for a `.pkg` strictly inside its storage's packages folder; NTFS packages are never deleted.
+  A virtual package that a Files job is still writing is refused (409). ponytail: a virtual stamp has no inode, so a
+  same-size swap within the same second during an install goes unnoticed.
+- `install::hold_drive` holds one drive at a time (USB eject, NTFS eject, Forget, edit): a second hold is refused (409).
 
 ## Shutdown (`src/shutdown.rs`, port of SMP `sm_shellcore_flags.c` + the `main.c` teardown)
 - Trigger: a thread started before the scan loop opens the event flag `SceSystemStateMgrInfo`
@@ -1126,6 +1213,26 @@ pub fn marked(tid: &str) -> bool;                                   // marker_in
 pub fn retail_header(head: &[u8]) -> bool;                          // \x7FFIH and byte 5 != 0
 pub fn retail_of(pkg: &std::path::Path) -> bool;                    // retail_header of its first 8 bytes; false when unreadable
 pub fn parse_installed(json: &[u8]) -> std::io::Result<Option<(String, String)>>; // (name, version); None: not a game
+
+// netfs.rs (see Network storages and NTFS); paths net://<id>/<rel>, ntfs://<vol>/<rel>, or local absolute
+pub struct Entry { pub name: String, pub dir: bool, pub size: u64, pub mtime: i64 }
+pub trait Fs: Send + Sync { list, stat, open, create(rel, size), mkdir, rename, remove, rmdir, free_space, is_root }
+pub fn is_virtual(p: &str) -> bool; pub fn storage_of(p: &str) -> Option<&str>; pub fn is_root(p: &str) -> bool;
+pub fn list(p: &str) -> io::Result<Vec<Entry>>;                    // plain names only; list_raw for job walkers
+pub fn stat / open (-> Reader: read_at, size; PRead) / create (-> Box<dyn WriteSeq>: write, finish) / mkdir / rename / remove / rmdir / free_space
+// netfs/store.rs
+pub fn start(); pub fn refresh(); pub fn status_json() -> Value; pub fn drives() -> Vec<Value>; pub fn packages() -> Vec<scan::Package>;
+pub fn upsert(req: &Value) -> Result<String, (u16, String)>; pub fn forget(id: &str) -> Result<(), (u16, String)>;
+pub fn add_paired(name, host, port, record: Value) -> Result<String, (u16, String)>; pub fn can_pair(host, port) -> bool;
+pub fn session(id: &str) -> io::Result<Arc<dyn Fs>>; pub fn drop_session(id: &str); pub fn drop_dead(id, fs: &Arc<dyn Fs>);
+// netfs/flink.rs
+pub fn connect(s: &Storage) -> io::Result<Arc<dyn Fs>>; pub fn pair(host, port) -> Result<(), (u16, String)>; pub fn cancel_pair(); pub fn pairing_json() -> Value;
+// netfs/ntfs.rs
+pub fn rescan(); pub fn volumes() -> Vec<Volume>; pub fn get(id) -> io::Result<Arc<dyn Fs>>; pub fn set_writable(id, on) -> Result<(), String>;
+pub fn eject(id) -> Result<(), String>; pub fn release_all();
+// files.rs, scan.rs additions
+pub fn files::uses(prefix: &str) -> bool;                          // the running job's from or to is at or under prefix
+pub fn scan::package_at(path: &str) -> Option<scan::Package>;      // any .pkg, local or virtual
 
 // install.rs (see Install)
 pub struct AppInst(());  impl AppInst { pub fn lock() -> AppInst; } // the payload's sceAppInstUtil lock (RAII); not reentrant
@@ -1459,7 +1566,21 @@ answers, and two copies would scan at once. The install fails and its marker mea
   `.pkg` (409 with the reason). Removes the file only (no uninstall, no cache change), drops it from the game and
   package rows, wakes the scan.
 - `GET|HEAD /pkg/<token>/<name>` (loopback only): the running install's `.pkg` for the console installer (see Install).
-- `POST /api/eject`, body: the drive's mount path (`/mnt/usb0`) -> 204 once the path is no longer a
+- Network storages (`src/netfs/store.rs`, `flink.rs`; every one is reachable from the LAN, like the rest): `GET /api/network`
+  -> `{storages: [{id, name, protocol, host, port, user, has_pass, packages, online, error, checked, free, pkgs}], pairing:
+  null|{address, check, state: connecting|waiting|done|denied|failed|cancelled, error, id}}` (never a password or FLINK
+  secret); `POST /api/network/save` `{id?, name, protocol: smb|ftp|nfs, host, port, user, pass?, packages}` -> 200 `{id}`,
+  400 bad field or type (`pass` absent or null keeps the saved one for the same server), 404 unknown id, 409 at 9 storages or
+  while in use (a Dump Forge entry takes only `name` and `packages`); `POST /api/network/pair` `{host, port?}` -> 202, 400 bad or
+  non-local address, 409 while one runs or at 9 storages; `POST /api/network/pair/cancel` -> 204; `POST /api/network/forget`
+  (body the id) -> 204, 404, 409 in use; `POST /api/network/refresh` -> 204 (reconnect all, rescan packages).
+- `POST /api/ntfs/write` `{vol, on}` -> 204; 404 unknown volume; 409 with the reason (dirty volume, a Files job uses it).
+- `/api/state` `drives` lists the local drives, then `store::drives()` (kind `net`: `protocol`, `online`; kind `ntfs`:
+  `writable`, `dirty`, `reason`, `ejectable` true). `GET /api/install` rows include the network packages (deduped by path);
+  `POST /api/install` takes a `net://`/`ntfs://` `.pkg` (400 not `.pkg`, 404 unreadable, 409 still being copied);
+  delete-source of a network row only inside its storage's packages folder.
+- `POST /api/eject`, body: the drive's mount path (`/mnt/usb0`, or `ntfs://<vol>`: hold, 409 while a Files job or an install
+  uses it, then `ntfs::eject`) -> 204 once the path is no longer a
   mount point; 400 when not ejectable, 404 when not mounted, 409 while the scan loop is in a pass
   (try-lock of `State::work`, held to the end so no pass builds, registers or remounts meanwhile),
   while a game runs, 409 `an install is running` when `install::hold_drive` refuses (the hold is taken before the Files job check and kept to the end, so no Files job or install starts on the drive meanwhile), while a Files job runs, when another partition of the same disk (`/dev/daN` followed by the end, `p` or
@@ -1511,7 +1632,9 @@ each release carries `payloads.json` (a custom repository, `https://github.com/q
 `cargo check --workspace --locked --target x86_64-unknown-freebsd` (fast, host; CI runs it with `RUSTFLAGS=-Dwarnings`). The main
 crate builds only for the PS5 target, so it has no tests; the pkg crate's crypto tests run on the host:
 `cargo test -p kraken-mount-pkg --locked`. CI (`check` job) also runs `node --check` on the scripts of `src/ui.html` (both `<script>` blocks extracted into one file).
-Full payload: `ps5/build.sh` (Docker).
+Full payload: `ps5/build.sh` (Docker); it checks `vendor/ntfs-browser/SHA256SUMS` and `vendor/ntfs-3g/SHA256SUMS`, compiles the vendored disk code
+(`-O2`, third-party: no `-Werror`) into `target/ps5/shim/ntfsb_*.o` and `ps5/ntfs3g.c` (`-Werror`) against NTFS-3G
+built in the image under `/opt/ntfs-3g`; `ps5/linker.sh` links them.
 Release (`.github/workflows/build.yml`, on a `v*` tag): checkout, the tag must equal `v` + Cargo.toml's version,
 `sha256sum -c SHA256SUMS`, then `ps5/make-payloads-json.sh kraken-mount.elf payloads.json`, and a draft release with
 `kraken-mount.elf`, `SHA256SUMS` and `payloads.json` (not in SHA256SUMS).

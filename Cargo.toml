@@ -24,6 +24,12 @@ qrcode = { version = "0.15", default-features = false }
 # before it is attached. Pinned to the ps5-dump-forge v0.6.0 commit.
 ps5-dump-forge-pfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
 ps5upload-fpkg = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
+# Network storages (src/netfs): ps5-dump-forge's own SMB2, FTP and NFS clients and its FLINK protocol
+# (pairing with a Dump Forge), same commit as the readers.
+ps5-dump-forge-smb = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
+ps5-dump-forge-ftp = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
+ps5-dump-forge-nfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
+ps5-dump-forge-flink = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
 
 # Kraken decoding is hot during cache builds.
 [profile.release.package.kraken-mount-pkg]

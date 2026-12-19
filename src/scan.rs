@@ -308,6 +308,39 @@ pub struct Package {
     pub retail: bool,
 }
 
+/// Classifies any `.pkg`, local or virtual (`net://`, `ntfs://`), read through netfs and memoized
+/// as the scan's packages (a virtual one by its size and whole-second mtime). A PS5 base is a Package too.
+pub fn package_at(path: &str) -> Option<Package> {
+    let p = Path::new(path);
+    let (size, mtime, drive) = if crate::netfs::is_virtual(path) {
+        let e = crate::netfs::stat(path).ok().filter(|e| !e.dir)?;
+        let mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(e.mtime.max(0) as u64);
+        (e.size, mtime, crate::netfs::storage_of(path)?.to_string())
+    } else {
+        let m = fs::metadata(p).ok().filter(|m| m.is_file())?;
+        (m.len(), m.modified().ok()?, crate::storage::drive_of(p))
+    };
+    let (kind, content_id, title_id, title_name, version) = pkg_class(p, size, mtime)?;
+    let retail = kind == PkgKind::Patch && pkg_retail(p, size, mtime).unwrap_or(false);
+    Some(Package { path: p.to_path_buf(), kind, content_id, title_id, title_name, version, size, drive, retail })
+}
+
+/// `buf.len()` bytes at `off` of a local or virtual file (FileExt::read_exact_at's errors).
+pub(crate) fn read_exact_at(f: &crate::netfs::Reader, mut buf: &mut [u8], mut off: u64) -> io::Result<()> {
+    while !buf.is_empty() {
+        match f.read_at(off, buf) {
+            Ok(0) => return Err(Error::new(ErrorKind::UnexpectedEof, "failed to fill whole buffer")),
+            Ok(n) => {
+                buf = &mut std::mem::take(&mut buf)[n..];
+                off += n as u64;
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 fn be32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
@@ -533,13 +566,12 @@ pub fn pkg_retail(path: &Path, size: u64, mtime: SystemTime) -> Option<bool> {
 /// PS4 (`\x7FCNT`): retail when the outer PFS superblock's signature does not hold for the all-zero passcode
 /// (ps5upload-fpkg ps4_pkg.rs `outer_keys`, ported in kraken_mount_pkg::ps4fake::zero_passcode_signed); reads 0x420 + 0x5A0 bytes.
 fn read_retail(path: &Path, len: u64) -> io::Result<bool> {
-    use std::os::unix::fs::FileExt;
-    let f = fs::File::open(path)?;
+    let f = crate::netfs::open(&path.to_string_lossy())?;
     let mut head = [0u8; 0x420];
     if len < head.len() as u64 {
         return Ok(false);
     }
-    f.read_exact_at(&mut head, 0)?;
+    read_exact_at(&f, &mut head, 0)?;
     if crate::installed::retail_header(&head) {
         return Ok(true);
     }
@@ -555,7 +587,7 @@ fn read_retail(path: &Path, len: u64) -> io::Result<bool> {
     let id = &head[0x40..0x64];
     let Ok(cid) = std::str::from_utf8(&id[..id.iter().position(|&b| b == 0).unwrap_or(36)]) else { return Ok(false) };
     let mut sb = [0u8; 0x5A0];
-    f.read_exact_at(&mut sb, at)?;
+    read_exact_at(&f, &mut sb, at)?;
     Ok(!kraken_mount_pkg::ps4fake::zero_passcode_signed(cid, flags, &sb))
 }
 
@@ -602,20 +634,19 @@ fn memo_is_package(path: &Path) -> bool {
 
 /// A package classified from its outer and CNT headers (SMP parse_package); None without an acceptable CNT header.
 fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
-    use std::os::unix::fs::FileExt;
-    let f = fs::File::open(path)?;
-    let len = f.metadata()?.len();
+    let f = crate::netfs::open(&path.to_string_lossy())?;
+    let len = f.size();
     let mut head = [0u8; CNT_LEN];
     if len < CNT_LEN as u64 {
         return Ok(None);
     }
-    f.read_exact_at(&mut head, 0)?;
+    read_exact_at(&f, &mut head, 0)?;
     let Some((base, delta)) = cnt_offset(&head) else { return Ok(None) };
     if base > len - CNT_LEN as u64 {
         return Ok(None);
     }
     if base != 0 {
-        f.read_exact_at(&mut head, base)?;
+        read_exact_at(&f, &mut head, base)?;
     }
     if &head[..4] != b"\x7FCNT" {
         return Ok(None);
@@ -630,15 +661,14 @@ fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
 
 /// (param.sfo CATEGORY or "", (name, version)) from the CNT entry table at `base` (SMP read_pkg_sfo):
 /// param.json first, else param.sfo TITLE and APP_VER.
-fn pkg_param_entries(f: &fs::File, len: u64, base: u64, cnt: &[u8]) -> (String, Option<(String, String)>) {
-    use std::os::unix::fs::FileExt;
+fn pkg_param_entries(f: &crate::netfs::Reader, len: u64, base: u64, cnt: &[u8]) -> (String, Option<(String, String)>) {
     let (Some(count), Some(table)) = (be32(cnt, 0x10), be32(cnt, 0x18)) else { return (String::new(), None) };
     let room = len - base;
     if count == 0 || count > 1024 || table as u64 > room || count as u64 > (room - table as u64) / 0x20 {
         return (String::new(), None);
     }
     let mut entries = vec![0u8; count as usize * 0x20];
-    if f.read_exact_at(&mut entries, base + table as u64).is_err() {
+    if read_exact_at(f, &mut entries, base + table as u64).is_err() {
         return (String::new(), None);
     }
     let (mut category, mut sfo, mut json) = (String::new(), None, None);
@@ -649,7 +679,7 @@ fn pkg_param_entries(f: &fs::File, len: u64, base: u64, cnt: &[u8]) -> (String, 
             continue;
         }
         let mut data = vec![0u8; length as usize];
-        if f.read_exact_at(&mut data, base + offset as u64).is_err() {
+        if read_exact_at(f, &mut data, base + offset as u64).is_err() {
             continue;
         }
         if id == 0x1000 {

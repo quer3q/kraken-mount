@@ -142,6 +142,18 @@ pub fn release_all(state: &State) {
 /// release_all's work; `usb_only` (rest mode): only what is on an ejectable drive.
 fn release(state: &State, usb_only: bool) {
     let what = if usb_only { "rest mode" } else { "shutdown" };
+    // A Files job on an NTFS volume stops first (bounded), so no writer meets the released volume.
+    if crate::files::uses("ntfs://") && crate::files::cancel() {
+        let end = Instant::now() + SLEEP_EXIT_TIMEOUT;
+        while crate::files::active() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if crate::files::active() {
+            log!("{what}: the Files job on an NTFS drive is still running after {} s", SLEEP_EXIT_TIMEOUT.as_secs());
+        }
+    }
+    // NTFS USB volumes: synced and unmounted (shutdown and rest mode alike; rescan waits for the wake).
+    crate::netfs::ntfs::release_all();
     let t0 = Instant::now();
     let _work = loop {
         match state.work.try_lock() {

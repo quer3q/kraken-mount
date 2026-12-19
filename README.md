@@ -15,6 +15,9 @@ folders, images and fake-signed `.pkg` files.
 - **PS4 games**: PS4 game folders and images get their own tile the same way, and a fake-signed PS4 base `.pkg`
   is fake-installed without unpacking it.
 - **Console installer**: FPKG games, patches and DLC install through the console's own installer, PS4 ones too.
+- **Network storages**: SMB, FTP and NFS shares and a paired Dump Forge show up in Files, and the packages in a
+  folder you pick on them join the Install lists.
+- **NTFS USB drives**: a built-in NTFS driver reads and writes them, in Files and on the Storage screen.
 - **Backports**: a `backports/<TITLE_ID>` folder is applied at launch, to installed games too.
 - **ampr-emu-ng bundled**, plus the DLC and PlayGo emulators for games that need them and ship none.
 - **Fan control**: a fan target temperature while a game runs or all the time, with per-game targets.
@@ -131,6 +134,21 @@ At start, Kraken Mount checks GitHub for the latest release. When a newer one is
 "Kraken Mount <version> is available". **Update** downloads it and sends it to elfldr (port 9021), and the
 new copy takes over. Close the running game first.
 
+## Network storages and NTFS drives
+
+Add a storage on the Storage screen's Network tab. SMB, FTP and NFS need the address; SMB and FTP also take a user
+and password (SMB without one logs in as guest). A Dump Forge on a PC or another console is paired instead: Kraken
+Mount asks, and you allow it in Dump Forge once both show the same six-digit number. Storages connect in the
+background when Kraken Mount starts. Their files show in the Files tab, where you can copy and move between them and
+the console's drives, and a storage's packages folder adds its packages to the Install tab. The storages and their
+passwords are kept in `/data/krakenmount/network.json` (mode 0600). Dump Forge traffic is authenticated, not
+encrypted.
+
+The PS5 can't read NTFS, so Kraken Mount reads NTFS USB drives itself with NTFS-3G. They
+appear on the Storage screen's USB tab and in Files. A drive Windows shut down cleanly is writable (the switch on its
+card turns that off); one left dirty or hibernated by Fast Startup stays read-only. Eject an NTFS drive on its card
+before you unplug it.
+
 ## Files
 
 Kraken Mount keeps game caches in `/data/krakenmount/caches/<TITLE_ID>`, its settings in
@@ -158,10 +176,17 @@ game ships is upgraded; any other copy is kept.
 
 Thanks to **[ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk)** for the PS5 toolchain, and to
 **[ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge)** for the console install path
-(`ps5/installer.c`), the build setup, the self copy, the home-screen tile, the toasts and the image readers.
+(`ps5/installer.c`), the build setup, the self copy, the home-screen tile, the toasts, the image readers and the
+SMB, FTP, NFS and Dump Forge (FLINK) clients.
 
 Thanks to **[gasb07](https://github.com/gasb07)** for **[ps4mount](https://github.com/gasb07/ps4mount)**: the
 PS4 fake install is ported from it.
+
+Thanks to **[abcde6543](https://github.com/abcde6543)** for
+**[PS5-NTFS-BROWSER](https://github.com/abcde6543/PS5-NTFS-BROWSER)**: its raw-disk and partition code is built in for NTFS USB drives.
+
+Thanks to **[owendswang](https://github.com/owendswang)** for the PS5 port of NTFS-3G in
+**[ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager)**, which Kraken Mount's NTFS driver follows.
 
 ## License
 

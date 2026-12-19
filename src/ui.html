@@ -991,7 +991,8 @@ button.swatch[aria-checked="true"] { border-color: transparent; box-shadow: none
 .flhead { display: flex; align-items: center; gap: var(--space-3); color: var(--muted); font-size: 1.1rem; }
 .flwrap { display: flex; align-items: flex-start; gap: var(--space-4); }
 .flside { flex: none; width: 24rem; max-height: 72vh; overflow: auto; padding: var(--space-3); }
-.flside h3 { margin: 0 0 var(--space-2) var(--space-2); font-size: 1rem; font-weight: 500; color: var(--muted); }
+.flside h3 { margin: var(--space-3) 0 var(--space-1); padding-left: 0.6rem; font-size: 1rem; font-weight: 500; color: var(--muted); }
+.flside h3:first-child { margin-top: 0; }
 .flmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .flmain .group { padding: 0; margin: 0; }
 .flmain .dstats, .flmain .bphint { margin: 0; }
@@ -1042,6 +1043,17 @@ button.swatch[aria-checked="true"] { border-color: transparent; box-shadow: none
 .dfoot .dgames { color: var(--muted); font-size: 1.1rem; margin-right: auto; font-variant-numeric: tabular-nums; }
 [dir="rtl"] .dhead code { margin-left: 0; margin-right: auto; }
 [dir="rtl"] .dfoot .dgames { margin-right: 0; margin-left: auto; }
+.dfoot .row { min-height: 0; padding: 0; gap: var(--space-2); }
+.dstat { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.dstat.on { color: var(--ok); }
+.dstat.off { color: var(--danger); }
+.netf { display: block; margin-bottom: var(--space-3); }
+.netf span { display: block; color: var(--muted); font-size: 1.1rem; }
+.netf input { width: 100%; font: inherit; color: var(--ink); background: var(--control); border: 1px solid transparent; border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); }
+.netf input:focus { background-color: var(--accent-soft); }
+#cextra .itabs { margin-bottom: var(--space-3); }
+html.kbd .group .dfoot .row:focus-within { margin: 0; padding: 0 var(--space-2); }
+.pairnum { margin: 0 0 var(--space-3); font: 700 3.5rem var(--font-mono); letter-spacing: 0.25em; text-align: center; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) 0; }
 .settings-info { padding: 0 0 var(--space-3); color: var(--muted); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .logbox.open { padding: 0 0 var(--space-4); }
@@ -1482,7 +1494,15 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
 
 <section id="drives" role="tabpanel" aria-labelledby="tab-drives" hidden>
   <div class="settings">
-    <div class="settings-top"><h2 data-i18n="storage">Storage</h2></div>
+    <div class="settings-top"><h2 data-i18n="storage">Storage</h2>
+      <div class="flhead" id="netbar" hidden><button class="small primary" id="netadd" type="button" data-i18n="netAdd">Add storage</button><button class="small" id="netrefresh" type="button" data-i18n="flRefresh">Refresh</button></div>
+    </div>
+    <div class="chips itabs" id="dtabs" role="group" aria-label="Storage" data-i18n-aria="storage">
+      <button class="seg-opt" type="button" data-dtab="console"><span data-i18n="dtConsole">Console</span> <span class="count"></span></button>
+      <button class="seg-opt" type="button" data-dtab="usb"><span data-i18n="dtUsb">USB</span> <span class="count"></span></button>
+      <button class="seg-opt" type="button" data-dtab="net"><span data-i18n="dtNet">Network</span> <span class="count"></span></button>
+    </div>
+    <p class="msg err" id="dmsg" role="alert"></p>
     <div id="drivelist"></div>
     <p class="settings-info" id="scache"></p>
   </div>
@@ -1506,7 +1526,6 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
     </section>
     <div class="flwrap">
       <div class="group flside" id="fltree" role="group" aria-label="Folders" data-i18n-aria="flFolders">
-        <h3 data-i18n="flFolders">Folders</h3>
         <div id="fltreelist"></div>
       </div>
       <div class="flmain" id="flmain">
@@ -1924,6 +1943,19 @@ var MSG = {
     srLoadFailed: 'Could not open the folder: {error}', srSetFailed: 'Could not change it: {error}',
     scanRulesHint: 'Scan paths, and what the scan skips or brings back inside them.', scanRulesEdit: 'Edit', srDrives: 'Browse drives', srAddPath: 'Add as scan path', srRemovePath: 'Remove scan path',
     filesTab: 'Files', flRoots: 'Drives', flUp: 'Up', flOpen: 'Open', flMkdir: 'New folder', flNewName: 'New folder', flRefresh: 'Refresh',
+    dtConsole: 'Console', dtUsb: 'USB', dtNet: 'Network',
+    ntfsWritable: 'Writable', dFailed: 'Failed: {error}', netOnline: 'Online',
+    netOffline: 'Offline', netBrowse: 'Browse', netEdit: 'Edit',
+    netForget: 'Forget', netAdd: 'Add storage', netPkgs: 'Packages: {path} · {n} found',
+    netPollErr: 'Console not reachable; retrying…',
+    netNoPkgs: 'No packages folder', netNone: 'No network storage yet. Add an SMB, FTP or NFS share, or pair a Dump Forge.', netForgetTitle: 'Forget {name}?',
+    netForgetText: 'Kraken Mount stops using this storage and deletes its saved login. The files on it stay as they are.', netAddTitle: 'Add storage', netEditTitle: 'Edit {name}',
+    netName: 'Name', netHost: 'Host', netPort: 'Port',
+    netUser: 'User', netPass: 'Password', netPassKeep: 'unchanged',
+    netPkgDir: 'Packages folder', netPkgPh: 'optional, e.g. share/Games/pkg', netSave: 'Save',
+    netPair: 'Pair', pairTitle: 'Approve Kraken Mount on {address}', pairCheck: 'Check that Dump Forge shows the same number',
+    pairConnecting: 'Connecting...', pairWaiting: 'Waiting for approval on the other side...', pairDone: 'Paired. The storage is saved.',
+    pairDenied: 'Denied on the other side.', pairFailed: 'Pairing failed: {error}', pairCancelled: 'Cancelled.',
     flFolders: 'Folders', flFilter: 'Filter by name', flCount: '{d} folders, {f} files', flName: 'Name', flSize: 'Size', flLink: 'link', flMounted: 'mounted',
     flMountedNote: 'Mounted entries (held by Kraken Mount or ShadowMount+) cannot be renamed, moved or deleted.',
     flBmOn: 'Bookmark this folder', flBmOff: 'Remove the bookmark', flBmRemove: 'Remove bookmark {name}', flRename: 'Rename', flMoveTo: 'Move to', flCopyTo: 'Copy to', flMore: 'More',
@@ -2147,6 +2179,19 @@ var MSG = {
     srLoadFailed: 'Не удалось открыть папку: {error}', srSetFailed: 'Не удалось изменить: {error}',
     scanRulesHint: 'Пути сканирования и то, что сканирование пропускает или возвращает внутри них.', scanRulesEdit: 'Изменить', srDrives: 'Обзор дисков', srAddPath: 'Добавить как путь сканирования', srRemovePath: 'Убрать путь сканирования',
     filesTab: 'Файлы', flRoots: 'Накопители', flUp: 'Вверх', flOpen: 'Открыть', flMkdir: 'Новая папка', flNewName: 'Новая папка', flRefresh: 'Обновить',
+    dtConsole: 'Консоль', dtUsb: 'USB', dtNet: 'Сеть',
+    ntfsWritable: 'Запись', dFailed: 'Ошибка: {error}', netOnline: 'В сети',
+    netOffline: 'Не в сети', netBrowse: 'Открыть', netEdit: 'Изменить',
+    netForget: 'Забыть', netAdd: 'Добавить хранилище', netPkgs: 'Пакеты: {path} · найдено {n}',
+    netPollErr: 'Нет связи с консолью, повторяю…',
+    netNoPkgs: 'Папка пакетов не задана', netNone: 'Сетевых хранилищ пока нет. Добавьте SMB, FTP или NFS либо свяжите Dump Forge.', netForgetTitle: 'Забыть {name}?',
+    netForgetText: 'Kraken Mount перестанет использовать это хранилище и удалит сохранённый вход. Файлы на нём не меняются.', netAddTitle: 'Добавить хранилище', netEditTitle: 'Изменить {name}',
+    netName: 'Название', netHost: 'Адрес', netPort: 'Порт',
+    netUser: 'Пользователь', netPass: 'Пароль', netPassKeep: 'без изменений',
+    netPkgDir: 'Папка пакетов', netPkgPh: 'необязательно, например share/Games/pkg', netSave: 'Сохранить',
+    netPair: 'Связать', pairTitle: 'Подтвердите Kraken Mount на {address}', pairCheck: 'Проверьте, что Dump Forge показывает то же число',
+    pairConnecting: 'Подключение...', pairWaiting: 'Ждём подтверждения на другой стороне...', pairDone: 'Связано. Хранилище сохранено.',
+    pairDenied: 'Отклонено на другой стороне.', pairFailed: 'Не удалось связать: {error}', pairCancelled: 'Отменено.',
     flFolders: 'Папки', flFilter: 'Фильтр по имени', flCount: 'Папок: {d}, файлов: {f}', flName: 'Имя', flSize: 'Размер', flLink: 'ссылка', flMounted: 'смонтировано',
     flMountedNote: 'Смонтированные записи (занятые Kraken Mount или ShadowMount+) нельзя переименовать, переместить или удалить.',
     flBmOn: 'Добавить папку в закладки', flBmOff: 'Убрать закладку', flBmRemove: 'Убрать закладку {name}', flRename: 'Переименовать', flMoveTo: 'Переместить в', flCopyTo: 'Копировать в', flMore: 'Ещё',
@@ -2405,6 +2450,19 @@ var MSG = {
     srLoadFailed: '无法打开文件夹：{error}', srSetFailed: '无法更改：{error}',
     scanRulesHint: '扫描路径，以及扫描在其中跳过或恢复的内容。', scanRulesEdit: '编辑', srDrives: '浏览驱动器', srAddPath: '添加为扫描路径', srRemovePath: '移除扫描路径',
     filesTab: '文件', flRoots: '驱动器', flUp: '上级', flOpen: '打开', flMkdir: '新建文件夹', flNewName: '新建文件夹', flRefresh: '刷新',
+    dtConsole: '主机', dtUsb: 'USB', dtNet: '网络',
+    ntfsWritable: '可写', dFailed: '失败：{error}', netOnline: '在线',
+    netOffline: '离线', netBrowse: '浏览', netEdit: '编辑',
+    netForget: '移除', netAdd: '添加存储', netPkgs: '软件包：{path} · 找到 {n} 个',
+    netPollErr: '无法连接主机，正在重试…',
+    netNoPkgs: '未设置软件包文件夹', netNone: '还没有网络存储。请添加 SMB、FTP 或 NFS 共享，或配对 Dump Forge。', netForgetTitle: '移除 {name}？',
+    netForgetText: 'Kraken Mount 将不再使用此存储并删除已保存的登录信息。其中的文件保持不变。', netAddTitle: '添加存储', netEditTitle: '编辑 {name}',
+    netName: '名称', netHost: '主机', netPort: '端口',
+    netUser: '用户', netPass: '密码', netPassKeep: '不变',
+    netPkgDir: '软件包文件夹', netPkgPh: '可选，例如 share/Games/pkg', netSave: '保存',
+    netPair: '配对', pairTitle: '请在 {address} 上批准 Kraken Mount', pairCheck: '请确认 Dump Forge 显示相同的数字',
+    pairConnecting: '正在连接...', pairWaiting: '正在等待对方批准...', pairDone: '已配对，存储已保存。',
+    pairDenied: '对方已拒绝。', pairFailed: '配对失败：{error}', pairCancelled: '已取消。',
     flFolders: '文件夹', flFilter: '按名称筛选', flCount: '{d} 个文件夹，{f} 个文件', flName: '名称', flSize: '大小', flLink: '链接', flMounted: '已挂载',
     flMountedNote: '已挂载的条目（被 Kraken Mount 或 ShadowMount+ 占用）无法重命名、移动或删除。',
     flBmOn: '收藏此文件夹', flBmOff: '取消收藏', flBmRemove: '移除收藏 {name}', flRename: '重命名', flMoveTo: '移动到', flCopyTo: '复制到', flMore: '更多',
@@ -2663,6 +2721,19 @@ var MSG = {
     srLoadFailed: 'Ordner konnte nicht geöffnet werden: {error}', srSetFailed: 'Änderung fehlgeschlagen: {error}',
     scanRulesHint: 'Scan-Pfade und was der Scan darin überspringt oder zurückholt.', scanRulesEdit: 'Bearbeiten', srDrives: 'Laufwerke durchsuchen', srAddPath: 'Als Scan-Pfad hinzufügen', srRemovePath: 'Scan-Pfad entfernen',
     filesTab: 'Dateien', flRoots: 'Laufwerke', flUp: 'Hoch', flOpen: 'Öffnen', flMkdir: 'Neuer Ordner', flNewName: 'Neuer Ordner', flRefresh: 'Aktualisieren',
+    dtConsole: 'Konsole', dtUsb: 'USB', dtNet: 'Netzwerk',
+    ntfsWritable: 'Beschreibbar', dFailed: 'Fehlgeschlagen: {error}', netOnline: 'Online',
+    netOffline: 'Offline', netBrowse: 'Durchsuchen', netEdit: 'Bearbeiten',
+    netForget: 'Entfernen', netAdd: 'Speicher hinzufügen', netPkgs: 'Pakete: {path} · {n} gefunden',
+    netPollErr: 'Konsole nicht erreichbar, neuer Versuch…',
+    netNoPkgs: 'Kein Paketordner', netNone: 'Noch kein Netzwerkspeicher. Füge eine SMB-, FTP- oder NFS-Freigabe hinzu oder koppele einen Dump Forge.', netForgetTitle: '{name} entfernen?',
+    netForgetText: 'Kraken Mount nutzt diesen Speicher nicht mehr und löscht die gespeicherte Anmeldung. Die Dateien darauf bleiben unverändert.', netAddTitle: 'Speicher hinzufügen', netEditTitle: '{name} bearbeiten',
+    netName: 'Name', netHost: 'Host', netPort: 'Port',
+    netUser: 'Benutzer', netPass: 'Passwort', netPassKeep: 'unverändert',
+    netPkgDir: 'Paketordner', netPkgPh: 'optional, z. B. share/Games/pkg', netSave: 'Speichern',
+    netPair: 'Koppeln', pairTitle: 'Kraken Mount auf {address} bestätigen', pairCheck: 'Prüfe, ob Dump Forge dieselbe Zahl zeigt',
+    pairConnecting: 'Verbinde...', pairWaiting: 'Warte auf die Bestätigung der Gegenseite...', pairDone: 'Gekoppelt. Der Speicher ist gespeichert.',
+    pairDenied: 'Auf der Gegenseite abgelehnt.', pairFailed: 'Kopplung fehlgeschlagen: {error}', pairCancelled: 'Abgebrochen.',
     flFolders: 'Ordner', flFilter: 'Nach Name filtern', flCount: '{d} Ordner, {f} Dateien', flName: 'Name', flSize: 'Größe', flLink: 'Link', flMounted: 'eingehängt',
     flMountedNote: 'Eingehängte Einträge (von Kraken Mount oder ShadowMount+ belegt) können nicht umbenannt, verschoben oder gelöscht werden.',
     flBmOn: 'Diesen Ordner merken', flBmOff: 'Lesezeichen entfernen', flBmRemove: 'Lesezeichen {name} entfernen', flRename: 'Umbenennen', flMoveTo: 'Verschieben nach', flCopyTo: 'Kopieren nach', flMore: 'Mehr',
@@ -2921,6 +2992,19 @@ var MSG = {
     srLoadFailed: 'No se pudo abrir la carpeta: {error}', srSetFailed: 'No se pudo cambiar: {error}',
     scanRulesHint: 'Rutas de escaneo y lo que el escaneo omite o recupera dentro de ellas.', scanRulesEdit: 'Editar', srDrives: 'Explorar unidades', srAddPath: 'Añadir como ruta de escaneo', srRemovePath: 'Quitar ruta de escaneo',
     filesTab: 'Archivos', flRoots: 'Unidades', flUp: 'Subir', flOpen: 'Abrir', flMkdir: 'Nueva carpeta', flNewName: 'Nueva carpeta', flRefresh: 'Actualizar',
+    dtConsole: 'Consola', dtUsb: 'USB', dtNet: 'Red',
+    ntfsWritable: 'Escribible', dFailed: 'Error: {error}', netOnline: 'En línea',
+    netOffline: 'Sin conexión', netBrowse: 'Explorar', netEdit: 'Editar',
+    netForget: 'Olvidar', netAdd: 'Añadir almacenamiento', netPkgs: 'Paquetes: {path} · {n} encontrados',
+    netPollErr: 'No se alcanza la consola; reintentando…',
+    netNoPkgs: 'Sin carpeta de paquetes', netNone: 'Aún no hay almacenamiento en red. Añade un recurso SMB, FTP o NFS, o vincula un Dump Forge.', netForgetTitle: '¿Olvidar {name}?',
+    netForgetText: 'Kraken Mount dejará de usar este almacenamiento y borrará el acceso guardado. Los archivos que contiene no cambian.', netAddTitle: 'Añadir almacenamiento', netEditTitle: 'Editar {name}',
+    netName: 'Nombre', netHost: 'Host', netPort: 'Puerto',
+    netUser: 'Usuario', netPass: 'Contraseña', netPassKeep: 'sin cambios',
+    netPkgDir: 'Carpeta de paquetes', netPkgPh: 'opcional, p. ej. share/Games/pkg', netSave: 'Guardar',
+    netPair: 'Vincular', pairTitle: 'Aprueba Kraken Mount en {address}', pairCheck: 'Comprueba que Dump Forge muestra el mismo número',
+    pairConnecting: 'Conectando...', pairWaiting: 'Esperando la aprobación del otro lado...', pairDone: 'Vinculado. El almacenamiento está guardado.',
+    pairDenied: 'Rechazado en el otro lado.', pairFailed: 'Error al vincular: {error}', pairCancelled: 'Cancelado.',
     flFolders: 'Carpetas', flFilter: 'Filtrar por nombre', flCount: '{d} carpetas, {f} archivos', flName: 'Nombre', flSize: 'Tamaño', flLink: 'enlace', flMounted: 'montado',
     flMountedNote: 'Las entradas montadas (en uso por Kraken Mount o ShadowMount+) no se pueden renombrar, mover ni eliminar.',
     flBmOn: 'Guardar esta carpeta en marcadores', flBmOff: 'Quitar el marcador', flBmRemove: 'Quitar el marcador {name}', flRename: 'Renombrar', flMoveTo: 'Mover a', flCopyTo: 'Copiar a', flMore: 'Más',
@@ -3179,6 +3263,19 @@ var MSG = {
     srLoadFailed: "Impossible d'ouvrir le dossier : {error}", srSetFailed: 'Impossible de modifier : {error}',
     scanRulesHint: "Chemins d'analyse, et ce que l'analyse ignore ou rétablit à l'intérieur.", scanRulesEdit: 'Modifier', srDrives: 'Parcourir les lecteurs', srAddPath: "Ajouter comme chemin d'analyse", srRemovePath: "Retirer le chemin d'analyse",
     filesTab: 'Fichiers', flRoots: 'Lecteurs', flUp: 'Haut', flOpen: 'Ouvrir', flMkdir: 'Nouveau dossier', flNewName: 'Nouveau dossier', flRefresh: 'Actualiser',
+    dtConsole: 'Console', dtUsb: 'USB', dtNet: 'Réseau',
+    ntfsWritable: 'Inscriptible', dFailed: 'Échec : {error}', netOnline: 'En ligne',
+    netOffline: 'Hors ligne', netBrowse: 'Parcourir', netEdit: 'Modifier',
+    netForget: 'Oublier', netAdd: 'Ajouter un stockage', netPkgs: 'Paquets : {path} · {n} trouvés',
+    netPollErr: 'Console injoignable, nouvelle tentative…',
+    netNoPkgs: 'Aucun dossier de paquets', netNone: 'Aucun stockage réseau. Ajoutez un partage SMB, FTP ou NFS, ou associez un Dump Forge.', netForgetTitle: 'Oublier {name} ?',
+    netForgetText: 'Kraken Mount cesse d’utiliser ce stockage et supprime l’identifiant enregistré. Les fichiers qu’il contient restent inchangés.', netAddTitle: 'Ajouter un stockage', netEditTitle: 'Modifier {name}',
+    netName: 'Nom', netHost: 'Hôte', netPort: 'Port',
+    netUser: 'Utilisateur', netPass: 'Mot de passe', netPassKeep: 'inchangé',
+    netPkgDir: 'Dossier de paquets', netPkgPh: 'facultatif, ex. share/Games/pkg', netSave: 'Enregistrer',
+    netPair: 'Associer', pairTitle: 'Approuvez Kraken Mount sur {address}', pairCheck: 'Vérifiez que Dump Forge affiche le même nombre',
+    pairConnecting: 'Connexion...', pairWaiting: 'En attente de l’approbation de l’autre côté...', pairDone: 'Associé. Le stockage est enregistré.',
+    pairDenied: 'Refusé de l’autre côté.', pairFailed: 'Échec de l’association : {error}', pairCancelled: 'Annulé.',
     flFolders: 'Dossiers', flFilter: 'Filtrer par nom', flCount: '{d} dossiers, {f} fichiers', flName: 'Nom', flSize: 'Taille', flLink: 'lien', flMounted: 'monté',
     flMountedNote: 'Les éléments montés (utilisés par Kraken Mount ou ShadowMount+) ne peuvent être ni renommés, ni déplacés, ni supprimés.',
     flBmOn: 'Ajouter ce dossier aux favoris', flBmOff: 'Retirer le favori', flBmRemove: 'Retirer le favori {name}', flRename: 'Renommer', flMoveTo: 'Déplacer vers', flCopyTo: 'Copier vers', flMore: 'Plus',
@@ -3437,6 +3534,19 @@ var MSG = {
     srLoadFailed: 'フォルダーを開けませんでした: {error}', srSetFailed: '変更できませんでした: {error}',
     scanRulesHint: 'スキャンパスと、その中でスキャンが除外または復帰させるもの。', scanRulesEdit: '編集', srDrives: 'ドライブを参照', srAddPath: 'スキャンパスに追加', srRemovePath: 'スキャンパスから削除',
     filesTab: 'ファイル', flRoots: 'ドライブ', flUp: '上へ', flOpen: '開く', flMkdir: '新しいフォルダー', flNewName: '新しいフォルダー', flRefresh: '更新',
+    dtConsole: '本体', dtUsb: 'USB', dtNet: 'ネットワーク',
+    ntfsWritable: '書き込み可', dFailed: '失敗: {error}', netOnline: 'オンライン',
+    netOffline: 'オフライン', netBrowse: '参照', netEdit: '編集',
+    netForget: '削除', netAdd: 'ストレージを追加', netPkgs: 'パッケージ: {path} · {n} 件',
+    netPollErr: '本体に接続できません。再試行中…',
+    netNoPkgs: 'パッケージフォルダーなし', netNone: 'ネットワークストレージはまだありません。SMB、FTP、NFS の共有を追加するか、Dump Forge とペアリングしてください。', netForgetTitle: '{name} を削除しますか？',
+    netForgetText: 'Kraken Mount はこのストレージを使わなくなり、保存したログイン情報を削除します。中のファイルはそのままです。', netAddTitle: 'ストレージを追加', netEditTitle: '{name} を編集',
+    netName: '名前', netHost: 'ホスト', netPort: 'ポート',
+    netUser: 'ユーザー', netPass: 'パスワード', netPassKeep: '変更なし',
+    netPkgDir: 'パッケージフォルダー', netPkgPh: '任意（例: share/Games/pkg）', netSave: '保存',
+    netPair: 'ペアリング', pairTitle: '{address} で Kraken Mount を承認してください', pairCheck: 'Dump Forge に同じ数字が表示されているか確認してください',
+    pairConnecting: '接続中...', pairWaiting: '相手側の承認を待っています...', pairDone: 'ペアリングしました。ストレージを保存しました。',
+    pairDenied: '相手側で拒否されました。', pairFailed: 'ペアリングに失敗: {error}', pairCancelled: 'キャンセルしました。',
     flFolders: 'フォルダー', flFilter: '名前で絞り込む', flCount: 'フォルダー {d} 個、ファイル {f} 個', flName: '名前', flSize: 'サイズ', flLink: 'リンク', flMounted: 'マウント中',
     flMountedNote: 'マウント中の項目（Kraken Mount または ShadowMount+ が使用中）は名前の変更、移動、削除ができません。',
     flBmOn: 'このフォルダーをブックマーク', flBmOff: 'ブックマークを解除', flBmRemove: 'ブックマーク {name} を解除', flRename: '名前を変更', flMoveTo: '移動先', flCopyTo: 'コピー先', flMore: 'その他',
@@ -3695,6 +3805,19 @@ var MSG = {
     srLoadFailed: 'Não foi possível abrir a pasta: {error}', srSetFailed: 'Não foi possível alterar: {error}',
     scanRulesHint: 'Caminhos de varredura e o que a varredura ignora ou traz de volta dentro deles.', scanRulesEdit: 'Editar', srDrives: 'Procurar unidades', srAddPath: 'Adicionar como caminho de varredura', srRemovePath: 'Remover caminho de varredura',
     filesTab: 'Arquivos', flRoots: 'Unidades', flUp: 'Acima', flOpen: 'Abrir', flMkdir: 'Nova pasta', flNewName: 'Nova pasta', flRefresh: 'Atualizar',
+    dtConsole: 'Console', dtUsb: 'USB', dtNet: 'Rede',
+    ntfsWritable: 'Gravável', dFailed: 'Falhou: {error}', netOnline: 'Online',
+    netOffline: 'Offline', netBrowse: 'Navegar', netEdit: 'Editar',
+    netForget: 'Esquecer', netAdd: 'Adicionar armazenamento', netPkgs: 'Pacotes: {path} · {n} encontrados',
+    netPollErr: 'Sem acesso ao console; tentando de novo…',
+    netNoPkgs: 'Sem pasta de pacotes', netNone: 'Ainda não há armazenamento de rede. Adicione um compartilhamento SMB, FTP ou NFS, ou pareie um Dump Forge.', netForgetTitle: 'Esquecer {name}?',
+    netForgetText: 'O Kraken Mount deixa de usar este armazenamento e apaga o login salvo. Os arquivos nele não mudam.', netAddTitle: 'Adicionar armazenamento', netEditTitle: 'Editar {name}',
+    netName: 'Nome', netHost: 'Host', netPort: 'Porta',
+    netUser: 'Usuário', netPass: 'Senha', netPassKeep: 'sem alteração',
+    netPkgDir: 'Pasta de pacotes', netPkgPh: 'opcional, ex.: share/Games/pkg', netSave: 'Salvar',
+    netPair: 'Parear', pairTitle: 'Aprove o Kraken Mount em {address}', pairCheck: 'Confira se o Dump Forge mostra o mesmo número',
+    pairConnecting: 'Conectando...', pairWaiting: 'Aguardando a aprovação do outro lado...', pairDone: 'Pareado. O armazenamento foi salvo.',
+    pairDenied: 'Negado do outro lado.', pairFailed: 'Falha ao parear: {error}', pairCancelled: 'Cancelado.',
     flFolders: 'Pastas', flFilter: 'Filtrar por nome', flCount: '{d} pastas, {f} arquivos', flName: 'Nome', flSize: 'Tamanho', flLink: 'link', flMounted: 'montado',
     flMountedNote: 'Itens montados (em uso pelo Kraken Mount ou ShadowMount+) não podem ser renomeados, movidos nem excluídos.',
     flBmOn: 'Adicionar esta pasta aos favoritos', flBmOff: 'Remover o favorito', flBmRemove: 'Remover o favorito {name}', flRename: 'Renomear', flMoveTo: 'Mover para', flCopyTo: 'Copiar para', flMore: 'Mais',
@@ -3953,6 +4076,19 @@ var MSG = {
     srLoadFailed: 'Impossibile aprire la cartella: {error}', srSetFailed: 'Impossibile modificare: {error}',
     scanRulesHint: 'Percorsi di scansione e ciò che la scansione salta o riporta al loro interno.', scanRulesEdit: 'Modifica', srDrives: 'Sfoglia unità', srAddPath: 'Aggiungi come percorso di scansione', srRemovePath: 'Rimuovi percorso di scansione',
     filesTab: 'File', flRoots: 'Unità', flUp: 'Su', flOpen: 'Apri', flMkdir: 'Nuova cartella', flNewName: 'Nuova cartella', flRefresh: 'Aggiorna',
+    dtConsole: 'Console', dtUsb: 'USB', dtNet: 'Rete',
+    ntfsWritable: 'Scrivibile', dFailed: 'Non riuscito: {error}', netOnline: 'Online',
+    netOffline: 'Offline', netBrowse: 'Sfoglia', netEdit: 'Modifica',
+    netForget: 'Rimuovi', netAdd: 'Aggiungi archivio', netPkgs: 'Pacchetti: {path} · {n} trovati',
+    netPollErr: 'Console non raggiungibile, riprovo…',
+    netNoPkgs: 'Nessuna cartella pacchetti', netNone: 'Nessun archivio di rete. Aggiungi una condivisione SMB, FTP o NFS, oppure associa un Dump Forge.', netForgetTitle: 'Rimuovere {name}?',
+    netForgetText: 'Kraken Mount smette di usare questo archivio ed elimina l’accesso salvato. I file al suo interno restano invariati.', netAddTitle: 'Aggiungi archivio', netEditTitle: 'Modifica {name}',
+    netName: 'Nome', netHost: 'Host', netPort: 'Porta',
+    netUser: 'Utente', netPass: 'Password', netPassKeep: 'invariata',
+    netPkgDir: 'Cartella pacchetti', netPkgPh: 'facoltativa, es. share/Games/pkg', netSave: 'Salva',
+    netPair: 'Associa', pairTitle: 'Approva Kraken Mount su {address}', pairCheck: 'Controlla che Dump Forge mostri lo stesso numero',
+    pairConnecting: 'Connessione...', pairWaiting: 'In attesa dell’approvazione dall’altra parte...', pairDone: 'Associato. L’archivio è salvato.',
+    pairDenied: 'Rifiutato dall’altra parte.', pairFailed: 'Associazione non riuscita: {error}', pairCancelled: 'Annullato.',
     flFolders: 'Cartelle', flFilter: 'Filtra per nome', flCount: '{d} cartelle, {f} file', flName: 'Nome', flSize: 'Dimensione', flLink: 'link', flMounted: 'montato',
     flMountedNote: 'Le voci montate (in uso da Kraken Mount o ShadowMount+) non si possono rinominare, spostare o eliminare.',
     flBmOn: 'Aggiungi questa cartella ai segnalibri', flBmOff: 'Rimuovi il segnalibro', flBmRemove: 'Rimuovi il segnalibro {name}', flRename: 'Rinomina', flMoveTo: 'Sposta in', flCopyTo: 'Copia in', flMore: 'Altro',
@@ -4211,6 +4347,19 @@ var MSG = {
     srLoadFailed: '폴더를 열 수 없습니다: {error}', srSetFailed: '변경할 수 없습니다: {error}',
     scanRulesHint: '스캔 경로, 그리고 그 안에서 스캔이 건너뛰거나 다시 포함하는 항목.', scanRulesEdit: '편집', srDrives: '드라이브 찾아보기', srAddPath: '스캔 경로로 추가', srRemovePath: '스캔 경로 제거',
     filesTab: '파일', flRoots: '드라이브', flUp: '위로', flOpen: '열기', flMkdir: '새 폴더', flNewName: '새 폴더', flRefresh: '새로 고침',
+    dtConsole: '본체', dtUsb: 'USB', dtNet: '네트워크',
+    ntfsWritable: '쓰기 가능', dFailed: '실패: {error}', netOnline: '온라인',
+    netOffline: '오프라인', netBrowse: '찾아보기', netEdit: '편집',
+    netForget: '삭제', netAdd: '저장소 추가', netPkgs: '패키지: {path} · {n}개',
+    netPollErr: '콘솔에 연결할 수 없습니다. 다시 시도하는 중…',
+    netNoPkgs: '패키지 폴더 없음', netNone: '네트워크 저장소가 아직 없습니다. SMB, FTP, NFS 공유를 추가하거나 Dump Forge와 페어링하세요.', netForgetTitle: '{name}을(를) 삭제할까요?',
+    netForgetText: 'Kraken Mount가 이 저장소를 더 이상 사용하지 않고 저장된 로그인 정보를 삭제합니다. 저장소의 파일은 그대로 유지됩니다.', netAddTitle: '저장소 추가', netEditTitle: '{name} 편집',
+    netName: '이름', netHost: '호스트', netPort: '포트',
+    netUser: '사용자', netPass: '비밀번호', netPassKeep: '변경 없음',
+    netPkgDir: '패키지 폴더', netPkgPh: '선택 사항, 예: share/Games/pkg', netSave: '저장',
+    netPair: '페어링', pairTitle: '{address}에서 Kraken Mount를 승인하세요', pairCheck: 'Dump Forge에 같은 숫자가 표시되는지 확인하세요',
+    pairConnecting: '연결 중...', pairWaiting: '상대편의 승인을 기다리는 중...', pairDone: '페어링되었습니다. 저장소가 저장되었습니다.',
+    pairDenied: '상대편에서 거부되었습니다.', pairFailed: '페어링 실패: {error}', pairCancelled: '취소되었습니다.',
     flFolders: '폴더', flFilter: '이름으로 필터', flCount: '폴더 {d}개, 파일 {f}개', flName: '이름', flSize: '크기', flLink: '링크', flMounted: '마운트됨',
     flMountedNote: '마운트된 항목(Kraken Mount 또는 ShadowMount+가 사용 중)은 이름 변경, 이동, 삭제할 수 없습니다.',
     flBmOn: '이 폴더 북마크', flBmOff: '북마크 해제', flBmRemove: '북마크 {name} 해제', flRename: '이름 변경', flMoveTo: '이동', flCopyTo: '복사', flMore: '더 보기',
@@ -4469,6 +4618,19 @@ var MSG = {
     srLoadFailed: 'تعذّر فتح المجلد: {error}', srSetFailed: 'تعذّر التغيير: {error}',
     scanRulesHint: 'مسارات المسح، وما يتخطاه المسح أو يعيده داخلها.', scanRulesEdit: 'تحرير', srDrives: 'تصفح المحركات', srAddPath: 'إضافة كمسار مسح', srRemovePath: 'إزالة مسار المسح',
     filesTab: 'الملفات', flRoots: 'المحركات', flUp: 'لأعلى', flOpen: 'فتح', flMkdir: 'مجلد جديد', flNewName: 'مجلد جديد', flRefresh: 'تحديث',
+    dtConsole: 'الجهاز', dtUsb: 'USB', dtNet: 'الشبكة',
+    ntfsWritable: 'قابل للكتابة', dFailed: 'فشل: {error}', netOnline: 'متصل',
+    netOffline: 'غير متصل', netBrowse: 'استعراض', netEdit: 'تعديل',
+    netForget: 'إزالة', netAdd: 'إضافة وحدة تخزين', netPkgs: 'الحزم: {path} · تم العثور على {n}',
+    netPollErr: 'تعذّر الوصول إلى الجهاز، جارٍ إعادة المحاولة…',
+    netNoPkgs: 'لا يوجد مجلد حزم', netNone: 'لا توجد وحدة تخزين شبكية بعد. أضف مشاركة SMB أو FTP أو NFS، أو اقترن مع Dump Forge.', netForgetTitle: 'إزالة {name}؟',
+    netForgetText: 'سيتوقف Kraken Mount عن استخدام وحدة التخزين هذه ويحذف بيانات الدخول المحفوظة. تبقى الملفات عليها كما هي.', netAddTitle: 'إضافة وحدة تخزين', netEditTitle: 'تعديل {name}',
+    netName: 'الاسم', netHost: 'المضيف', netPort: 'المنفذ',
+    netUser: 'المستخدم', netPass: 'كلمة المرور', netPassKeep: 'دون تغيير',
+    netPkgDir: 'مجلد الحزم', netPkgPh: 'اختياري، مثل share/Games/pkg', netSave: 'حفظ',
+    netPair: 'اقتران', pairTitle: 'وافق على Kraken Mount في {address}', pairCheck: 'تأكد من أن Dump Forge يعرض الرقم نفسه',
+    pairConnecting: 'جارٍ الاتصال...', pairWaiting: 'بانتظار الموافقة من الطرف الآخر...', pairDone: 'تم الاقتران. حُفظت وحدة التخزين.',
+    pairDenied: 'تم الرفض من الطرف الآخر.', pairFailed: 'فشل الاقتران: {error}', pairCancelled: 'أُلغي.',
     flFolders: 'المجلدات', flFilter: 'تصفية بالاسم', flCount: '{d} مجلدات، {f} ملفات', flName: 'الاسم', flSize: 'الحجم', flLink: 'رابط', flMounted: 'مركّب',
     flMountedNote: 'لا يمكن إعادة تسمية العناصر المركّبة (التي يستخدمها Kraken Mount أو ShadowMount+) أو نقلها أو حذفها.',
     flBmOn: 'إضافة هذا المجلد إلى الإشارات المرجعية', flBmOff: 'إزالة الإشارة المرجعية', flBmRemove: 'إزالة الإشارة المرجعية {name}', flRename: 'إعادة تسمية', flMoveTo: 'نقل إلى', flCopyTo: 'نسخ إلى', flMore: 'المزيد',
@@ -4865,6 +5027,9 @@ function driveLabel(mount) {
   var drives = state && Array.isArray(state.drives) ? state.drives : [];
   for (var i = 0; i < drives.length; i++)
     if (drives[i].mount === mount) return drives[i].label || drives[i].mount;
+  var nets = netData ? netData.storages : [];
+  for (var j = 0; j < nets.length; j++)
+    if ('net://' + nets[j].id === mount) return nets[j].name;
   return mount || '?';
 }
 function initials(name) {
@@ -5000,8 +5165,8 @@ function stepFilter(d) {
 }
 // Drive chips: Internal first. A chip filters the grid to its games; the selected USB drive gets Unmount.
 function renderStorage(drives) {
-  var list = [], internal = null;
-  (drives || []).forEach(function (d) { if (d.mount === '/data') internal = d; else list.push(d); });
+  var list = [], internal = null, far = [];
+  (drives || []).forEach(function (d) { if (d.mount === '/data') internal = d; else if (isVirtual(d.mount)) far.push(d); else list.push(d); });
   if (internal) list.unshift(internal);
   if (driveFilter && !list.some(function (d) { return d.mount === driveFilter; })) driveFilter = '';
   var box = $('storage');
@@ -5034,13 +5199,28 @@ function renderStorage(drives) {
     chip.children[1].firstChild.style.width = used.toFixed(1) + '%';
     setText(chip.children[2], gb(d.free));
   });
-  renderDrives(list);
+  renderDrives(list.concat(far));
 }
 // Storage screen: one card per drive (kind, mount, use, games on it), Show games and Unmount.
 var DKINDS = { internal: 'kindInternal', usb: 'kindUsb', ext: 'kindExt' };
-function renderDrives(list) {
+var dtab = 'console', driveAll = null;
+function isVirtual(m) { return /^(net|ntfs):\/\//.test(m || ''); }
+// Console: /data, /mnt/ext1; USB: /mnt/usbN, /mnt/ext0, NTFS volumes; Network: saved storages.
+function driveTab(d) { return d.kind === 'net' ? 'net' : /^(ntfs:\/\/|\/mnt\/(usb\d+|ext0)$)/.test(d.mount) ? 'usb' : 'console'; }
+function renderDrives(all) {
+  driveAll = all;
+  var cnt = { console: 0, usb: 0, net: 0 };
+  all.forEach(function (d) { cnt[driveTab(d)]++; });
+  each('#dtabs .seg-opt', function (b) {
+    var k = b.getAttribute('data-dtab');
+    b.setAttribute('aria-pressed', String(k === dtab));
+    setText(b.lastElementChild, k === 'net' && netData ? netData.storages.length : cnt[k]);
+  });
+  $('netbar').hidden = dtab !== 'net';
+  if (dtab === 'net') { renderNet(); return; }
+  var list = all.filter(function (d) { return driveTab(d) === dtab; });
   var box = $('drivelist'), games = state && Array.isArray(state.games) ? state.games : [];
-  var key = list.map(function (d) { return d.mount; }).join('|'), refocus = false;
+  var key = dtab + lang + '|' + list.map(function (d) { return d.mount; }).join('|'), refocus = false;
   if (box.getAttribute('data-key') !== key) {
     var hadFocus = box.contains(document.activeElement);
     box.setAttribute('data-key', key);
@@ -5053,15 +5233,21 @@ function renderDrives(list) {
       head.appendChild(el('code', null, d.mount));
       meter.appendChild(el('i'));
       var foot = el('div', 'dfoot'), show = el('button', 'small'), eject = el('button', 'small danger eject');
+      var sw = el('label', 'row'), swi = el('input');
       show.type = eject.type = 'button';
+      swi.type = 'checkbox';
+      sw.appendChild(el('span', 'lbl'));
+      sw.appendChild(swi);
+      swi.onchange = function () { ntfsWrite(card.refs.d.mount, swi); };
       show.onclick = function () { setDriveFilter(d.mount); setView('library'); focusChip(); };
       eject.onclick = function () { askEject(d.mount); };
       foot.appendChild(el('span', 'dgames'));
+      foot.appendChild(sw);
       foot.appendChild(show);
       foot.appendChild(eject);
       card.appendChild(head); card.appendChild(meter); card.appendChild(el('p', 'dstats')); card.appendChild(foot);
       card.refs = { name: head.children[0], kind: head.children[1], bar: meter.firstChild,
-        stats: card.children[2], games: foot.children[0], show: show, eject: eject };
+        stats: card.children[2], games: foot.children[0], show: show, eject: eject, sw: sw, swi: swi };
       box.appendChild(card);
     });
     refocus = hadFocus;
@@ -5069,15 +5255,21 @@ function renderDrives(list) {
   list.forEach(function (d, i) {
     var r = box.children[i].refs, n = 0, size = 0;
     games.forEach(function (g) { if (g.drive === d.mount && g.status !== 'duplicate') { n++; size += g.size || 0; } });
-    var used = Math.max(0, (d.total || 0) - (d.free || 0));
+    var used = Math.max(0, (d.total || 0) - (d.free || 0)), ntfs = d.kind === 'ntfs';
+    r.d = d;
     setText(r.name, driveLabel(d.mount));
-    setText(r.kind, t(DKINDS[d.kind] || 'kindExt'));
+    setText(r.kind, ntfs ? 'NTFS' : t(DKINDS[d.kind] || 'kindExt'));
     r.bar.style.width = (d.total ? Math.min(100, 100 * used / d.total) : 0).toFixed(1) + '%';
     setText(r.stats, t('driveStats', { used: fmtSize(used), free: fmtSize(d.free), total: fmtSize(d.total) }));
-    setText(r.games, n ? t('driveGames', { n: n, size: fmtSize(size) }) : t('driveNoGames'));
+    // An NTFS card has no games: its line is the reason the volume is read-only, if any.
+    setText(r.games, ntfs ? d.reason || '' : n ? t('driveGames', { n: n, size: fmtSize(size) }) : t('driveNoGames'));
     setText(r.show, t('showGames'));
     r.show.disabled = !n;
-    r.eject.hidden = !d.ejectable;
+    r.show.hidden = ntfs;
+    r.sw.hidden = !ntfs;
+    setText(r.sw.firstChild, t('ntfsWritable'));
+    r.swi.checked = !!d.writable;
+    r.eject.hidden = !(d.ejectable || ntfs);
     r.eject.disabled = ejecting != null;
     setText(r.eject, t(ejecting === d.mount ? 'ejecting' : 'eject'));
     r.eject.setAttribute('aria-label', t('ejectAria', { drive: driveLabel(d.mount) }));
@@ -5085,6 +5277,219 @@ function renderDrives(list) {
   // After the buttons' disabled state is final: focus must not land on one that is about to be off.
   if (refocus) { if (driveButtons()[0]) driveButtons()[0].focus(); else focusRail(); }
 }
+// ---- Storage > Network: saved storages (GET /api/network), Add/Edit, pairing, Forget; NTFS Writable ----
+var NPROTO = { smb: 'SMB', ftp: 'FTP', nfs: 'NFS', flink: 'Dump Forge' }, NDEF = { smb: 445, ftp: 21, nfs: 2049, flink: 9883 };
+var netData = null, netReq = 0, netTimer = 0, pairOpen = false, pairLast = null, pairNum = null, pairHint = null, netFail = false;
+function dnote(fn, ok) { $('dmsg').className = 'msg' + (ok ? '' : ' err'); live($('dmsg'), fn); }
+function driveTag(mount) {
+  var d = ((state && state.drives) || []).filter(function (x) { return x.mount === mount; })[0];
+  return /^ntfs:/.test(mount) ? 'NTFS' : d && NPROTO[d.protocol] || 'NET';
+}
+async function ntfsWrite(mount, sw) {
+  var on = sw.checked;
+  dnote(null);
+  try {
+    var r = await fetch('/api/ntfs/write', { method: 'POST', body: JSON.stringify({ vol: mount.replace(/^ntfs:\/\//, ''), on: on }) });
+    if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+  } catch (e) {
+    var why = e.message;
+    sw.checked = !on;
+    dnote(function () { return t('dFailed', { error: why }); });
+  }
+  schedule(300);
+}
+function renderNet() {
+  var box = $('drivelist'), list = netData ? netData.storages : [];
+  var key = 'net' + lang + '|' + list.map(function (s) { return s.id; }).join('|');
+  if (box.getAttribute('data-key') !== key) {
+    var hadFocus = box.contains(document.activeElement);
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    if (!list.length && netData) box.appendChild(el('p', 'dstats', t('netNone')));
+    list.forEach(function (s) {
+      var card = el('section', 'group dcard'), head = el('div', 'dhead'), foot = el('div', 'dfoot');
+      var browse = el('button', 'small'), edit = el('button', 'small'), forget = el('button', 'small danger');
+      browse.type = edit.type = forget.type = 'button';
+      browse.onclick = function () { setView('files'); loadFiles('net://' + card.refs.s.id); };
+      edit.onclick = function () { askNet(card.refs.s); };
+      forget.onclick = function () { askNetForget(card.refs.s); };
+      ['h3', 'dkind', 'code'].forEach(function (k) { head.appendChild(k === 'h3' ? el('h3') : k === 'code' ? el('code') : el('span', k)); });
+      foot.appendChild(el('span', 'dgames'));
+      foot.appendChild(browse); foot.appendChild(edit); foot.appendChild(forget);
+      card.appendChild(head); card.appendChild(el('p', 'dstat')); card.appendChild(foot);
+      card.refs = { name: head.children[0], proto: head.children[1], host: head.children[2], stat: card.children[1],
+        pkgs: foot.children[0], browse: browse, edit: edit, forget: forget };
+      box.appendChild(card);
+    });
+    if (hadFocus) { if (driveButtons()[0]) driveButtons()[0].focus(); else focusRail(); }
+  }
+  list.forEach(function (s, i) {
+    var r = box.children[i].refs;
+    r.s = s;
+    setText(r.name, s.name);
+    setText(r.proto, NPROTO[s.protocol] || s.protocol);
+    setText(r.host, s.host + (s.port ? ':' + s.port : ''));
+    r.stat.className = 'dstat ' + (s.online ? 'on' : 'off');
+    setText(r.stat, '● ' + t(s.online ? 'netOnline' : 'netOffline') + (!s.online && s.error ? ' · ' + s.error : ''));
+    setText(r.pkgs, s.packages ? t('netPkgs', { path: s.packages, n: s.pkgs || 0 }) : t('netNoPkgs'));
+    setText(r.browse, t('netBrowse'));
+    r.browse.disabled = !s.online;
+    setText(r.edit, t('netEdit'));
+    setText(r.forget, t('netForget'));
+    r.forget.setAttribute('aria-label', t('netForget') + ' ' + s.name);
+  });
+}
+// Polls while the Network tab or the pairing dialog is open: every 3 s, 1 s while a pairing runs.
+function loadNet() {
+  clearTimeout(netTimer);
+  var req = ++netReq;
+  return fetch('/api/network', { cache: 'no-store' }).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(function (d) {
+    if (req !== netReq || !d || !Array.isArray(d.storages)) return;
+    netData = d;
+    if (netFail) { netFail = false; dnote(null); }
+    pairUpdate(d.pairing);
+    if (driveAll) renderDrives(driveAll);
+  }).catch(function () {
+    if (req !== netReq) return;
+    netFail = true;
+    dnote(function () { return t('netPollErr'); });
+    if (pairOpen) setText($('ctext'), t('netPollErr')); // the next good poll's pairUpdate puts the state back
+  }).then(function () {
+    if (req !== netReq) return;
+    var p = netData && netData.pairing, busy = p && /^(connecting|waiting)$/.test(p.state);
+    if (pairOpen || (!$('drives').hidden && dtab === 'net')) netTimer = setTimeout(loadNet, busy ? 1000 : 3000);
+  });
+}
+function askNetForget(s) {
+  ask(t('netForgetTitle', { name: s.name }), t('netForgetText'), t('netForget'), async function () {
+    dnote(null);
+    try {
+      var r = await fetch('/api/network/forget', { method: 'POST', body: s.id });
+      if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+    } catch (e) {
+      var why = e.message;
+      dnote(function () { return t('dFailed', { error: why }); });
+    }
+    loadNet();
+    schedule(300);
+  });
+}
+// Add (s null) or Edit a storage in the confirm dialog; v and err refill it after a refusal.
+function askNet(s, v, err) {
+  var edit = !!s, fl = edit && s.protocol === 'flink', box = $('cextra'), f = {}, chips = [];
+  v = v || { protocol: edit ? s.protocol : 'smb', name: edit ? s.name : '', host: edit ? s.host : '', port: edit && s.port ? String(s.port) : '',
+    user: edit ? s.user : '', pass: '', packages: edit ? s.packages : '' };
+  var proto = v.protocol;
+  function sync() {
+    chips.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-p') === proto)); });
+    var only = fl ? ['name', 'packages'] : proto === 'flink' ? ['host', 'port'] : proto === 'nfs' ? ['name', 'host', 'port', 'packages'] : null;
+    Object.keys(f).forEach(function (k) { f[k]._lab.hidden = !!only && only.indexOf(k) < 0; });
+    f.port.placeholder = String(NDEF[proto]);
+    f.pass.placeholder = edit ? t('netPassKeep') : '';
+    f.packages.placeholder = t('netPkgPh');
+    setText($('cyes'), t(proto === 'flink' && !edit ? 'netPair' : 'netSave'));
+  }
+  ask(t(edit ? 'netEditTitle' : 'netAddTitle', { name: edit ? s.name : '' }), err ? t('dFailed', { error: err }) : '', t('netSave'), async function () {
+    var val = { protocol: proto };
+    Object.keys(f).forEach(function (k) { val[k] = k === 'pass' ? f[k].value : f[k].value.trim(); });
+    try {
+      var r, body;
+      if (!edit && proto === 'flink') {
+        body = { host: val.host };
+        if (val.port) body.port = Number(val.port);
+        r = await fetch('/api/network/pair', { method: 'POST', body: JSON.stringify(body) });
+        if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+        askPair(val.host + (val.port ? ':' + val.port : ''));
+        return;
+      }
+      body = { name: val.name, protocol: proto, host: val.host, port: Number(val.port) || 0, user: val.user, packages: val.packages };
+      if (edit) body.id = s.id;
+      if (val.pass !== '') body.pass = val.pass;
+      r = await fetch('/api/network/save', { method: 'POST', body: JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+      loadNet();
+    } catch (e) { askNet(s, val, e.message); }
+  });
+  $('cyes').className = 'primary';
+  box.hidden = false;
+  if (!edit) {
+    var row = el('div', 'chips itabs');
+    Object.keys(NPROTO).forEach(function (p) {
+      var b = el('button', 'seg-opt', NPROTO[p]);
+      b.type = 'button';
+      b.setAttribute('data-p', p);
+      b.onclick = function () { proto = p; sync(); };
+      chips.push(b);
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+  }
+  [['name', 'netName'], ['host', 'netHost'], ['port', 'netPort'], ['user', 'netUser'], ['pass', 'netPass'], ['packages', 'netPkgDir']].forEach(function (d) {
+    var lab = el('label', 'netf'), inp = el('input');
+    inp.type = d[0] === 'pass' ? 'password' : 'text';
+    inp.autocomplete = 'off';
+    inp.spellcheck = false;
+    inp.value = v[d[0]] || '';
+    lab.appendChild(el('span', null, t(d[1])));
+    lab.appendChild(inp);
+    box.appendChild(lab);
+    f[d[0]] = inp;
+    inp._lab = lab;
+  });
+  sync();
+  if (!PS) (edit ? f.name : f.host).focus();
+}
+// The pairing wait dialog: the check number to compare with Dump Forge's, the state, Cancel.
+function askPair(address) {
+  pairOpen = true;
+  pairLast = { state: 'connecting' };
+  ask(t('pairTitle', { address: address }), t('pairConnecting'), '', null);
+  $('cyes').hidden = true;
+  pairNum = el('div', 'pairnum');
+  pairNum.dir = 'ltr';
+  pairHint = el('p', 'dstats', t('pairCheck'));
+  pairHint.hidden = true;
+  $('cextra').hidden = false;
+  $('cextra').appendChild(pairNum);
+  $('cextra').appendChild(pairHint);
+  confirmNo = function () {
+    pairOpen = false;
+    if (/^(connecting|waiting)$/.test(pairLast.state)) fetch('/api/network/pair/cancel', { method: 'POST' }).catch(function () {});
+  };
+  loadNet();
+}
+function pairUpdate(p) {
+  if (!pairOpen || !p) return;
+  pairLast = p;
+  var st = p.state;
+  setText($('ctitle'), t('pairTitle', { address: p.address }));
+  setText(pairNum, p.check || '');
+  pairHint.hidden = !p.check;
+  setText($('ctext'), st === 'connecting' ? t('pairConnecting') : st === 'waiting' ? t('pairWaiting') : st === 'done' ? t('pairDone')
+    : st === 'denied' ? t('pairDenied') : st === 'cancelled' ? t('pairCancelled') : t('pairFailed', { error: p.error || '' }));
+  if (st === 'done') {
+    pairOpen = false;
+    confirmNo = null;
+    $('cno').click();
+    dnote(function () { return t('pairDone'); }, true);
+    schedule(300);
+  } else if (st !== 'connecting' && st !== 'waiting') setText($('cno'), t('close'));
+}
+$('netadd').onclick = function () { askNet(null); };
+$('netrefresh').onclick = function () {
+  fetch('/api/network/refresh', { method: 'POST' }).catch(function () {});
+  setTimeout(loadNet, 800);
+};
+each('#dtabs .seg-opt', function (b) {
+  b.onclick = function () {
+    dtab = b.getAttribute('data-dtab');
+    if (dtab === 'net') loadNet();
+    if (driveAll) renderDrives(driveAll);
+  };
+});
 // Backports screen: each game whose scan found a backports/<TID>* folder, with its state and Delete.
 function bpGames(games) {
   return (games || []).filter(function (g) { return g && g.backport && g.status !== 'duplicate'; })
@@ -5268,7 +5673,7 @@ function renderRules(d) {
 function browseDrives() {
   rulesReq++;
   live($('srmsg'), null);
-  rulesData = { path: '', drives: true, entries: ((state && state.drives) || []).map(function (x) {
+  rulesData = { path: '', drives: true, entries: ((state && state.drives) || []).filter(function (x) { return !isVirtual(x.mount) && x.kind !== 'net'; }).map(function (x) {
     return { name: x.label || x.mount, path: x.mount, dir: true, drive: true };
   }) };
   renderRules(rulesData);
@@ -5354,7 +5759,7 @@ function joinPath(dir, name) { return (dir === '/' ? '' : dir) + '/' + name; }
 function stemOf(name) { var i = name.lastIndexOf('.'); return i > 0 ? name.slice(0, i) : name; }
 function flNameOk(n) { return !!n && n.indexOf('/') < 0 && n !== '.' && n !== '..'; }
 // "/" and "/mnt" are outside the drives (files.rs `rule`): such a path has no drive root.
-function flRoot(path) { var m = path.match(/^\/(data|mnt\/(usb|ext)\d+)(?=\/|$)/); return m ? m[0] : ''; }
+function flRoot(path) { var m = path.match(/^(\/(data|mnt\/(usb|ext)\d+)|(net|ntfs):\/\/[A-Za-z0-9]+)(?=\/|$)/); return m ? m[0] : ''; }
 // The paths from the drives list down to `path`: '', the drive root, then each folder.
 function flTrail(path) {
   if (!path) return [''];
@@ -5367,22 +5772,28 @@ function flTrail(path) {
 function flCrumbs(path, rootsLabel) {
   return flTrail(path).map(function (p, i) { return { path: p, label: i === 0 ? rootsLabel : i === 1 ? driveLabel(p) : baseName(p) }; });
 }
-// Tree rows: Drives, then each trail level's folders with the next level opened under its trail entry;
+// Tree rows: each trail level's folders with the next level opened under its trail entry;
 // the open folder's own folders come last. `cache` maps a path to its folder entries.
 function flTree(trail, cache) {
-  var cur = trail[trail.length - 1], rows = [{ path: '', name: null, depth: 0, cur: cur === '' }];
+  var cur = trail[trail.length - 1], rows = [];
   (function walk(i, depth) {
     var next = i + 1 < trail.length ? trail[i + 1] : null;
     (cache[trail[i]] || (next ? [{ path: next }] : [])).forEach(function (e) {
       rows.push({ path: e.path, name: i === 0 ? driveLabel(e.path) : baseName(e.path), depth: depth, cur: e.path === cur });
       if (e.path === next) walk(i + 1, depth + 1);
     });
-  })(0, 1);
+  })(0, 0);
   return rows;
 }
+// A drive root's Storage tab (driveTab): console, usb or net.
+function flTab(path) { return driveTab({ kind: /^net:\/\//.test(path) ? 'net' : '', mount: path }); }
+var FL_TABS = ['console', 'usb', 'net'];
 function flSort(list) {
-  // The drives list keeps the server's order (Internal, USB, Extended).
-  if (list.length && list.every(function (e) { return e.total != null; })) return list.slice();
+  // The drives list: grouped as the Storage tabs, the server's order inside a group (index tie-break: old WebKit sort is unstable).
+  if (list.length && list.every(function (e) { return flRoot(e.path) === e.path; })) {
+    return list.map(function (e, i) { return [FL_TABS.indexOf(flTab(e.path)), i, e]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+  }
   return list.slice().sort(function (a, b) {
     var an = (a.name || a.path).toLowerCase(), bn = (b.name || b.path).toLowerCase();
     return (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || (an < bn ? -1 : an > bn ? 1 : 0);
@@ -5503,17 +5914,23 @@ function flRenderTree() {
   var box = $('fltreelist'), a = document.activeElement, fk = a && box.contains(a) ? a.getAttribute('data-fl') : null;
   box.textContent = '';
   if (!filesData) return;
+  var tab = null;
   flTree(flTrail(filesDir), flCache).forEach(function (r) {
+    // A heading per Storage tab above its drives.
+    if (r.depth === 0 && flTab(r.path) !== tab) {
+      tab = flTab(r.path);
+      box.appendChild(el('h3', null, t({ console: 'dtConsole', usb: 'dtUsb', net: 'dtNet' }[tab])));
+    }
     var b = el('button', 'fltn' + (r.cur ? ' cur' : ''));
     b.type = 'button';
     b.style.paddingLeft = (0.6 + r.depth * 1.2) + 'rem';
     b.title = r.path;
     b.setAttribute('data-fl', 'tree:' + r.path);
     if (r.cur) b.setAttribute('aria-current', 'true');
-    b.appendChild(flIcon(r.path ? 'folder' : 'drive'));
-    b.appendChild(el('span', 'flnm', r.name === null ? t('flRoots') : r.name));
+    b.appendChild(flIcon('folder'));
+    b.appendChild(el('span', 'flnm', r.name));
     b.onclick = function () { loadFiles(r.path); };
-    if (r.path) flDropTarget(b, r.path);
+    flDropTarget(b, r.path);
     box.appendChild(b);
     if (fk === 'tree:' + r.path) b.focus();
   });
@@ -5544,6 +5961,7 @@ function flRow(f, here) {
     nm = flBtn('flname', f.dir ? t('flOpen') + ' ' + f.path : f.name, 'open:' + f.path);
     nm.appendChild(icon);
     nm.appendChild(el('span', 'flnm', here ? f.name : driveLabel(f.path)));
+    if (!here && isVirtual(f.path)) nm.appendChild(el('span', 'fltag', driveTag(f.path)));
     if (f.link) nm.appendChild(el('span', 'fltag', t('flLink')));
     if (f.mounted) nm.appendChild(el('span', 'fltag', t('flMounted')));
     if (f.dir) nm.onclick = function () { loadFiles(f.path); };
@@ -5601,7 +6019,7 @@ function flRow(f, here) {
     sp.appendChild(flIcon('chevron'));
   }
   row.appendChild(acts);
-  row.appendChild(el('span', 'flsize', f.total != null ? t('flFree', { free: gb(f.free), total: gb(f.total) }) : f.dir ? '' : f.size < 1048576 ? Math.ceil(f.size / 1024) + ' KB' : fmtSize(f.size)));
+  row.appendChild(el('span', 'flsize', f.total != null ? (f.total ? t('flFree', { free: gb(f.free), total: gb(f.total) }) : '') : f.dir ? '' : f.size < 1048576 ? Math.ceil(f.size / 1024) + ' KB' : fmtSize(f.size)));
   if (menu) row.appendChild(menu);
   return row;
 }
@@ -5616,7 +6034,7 @@ function renderFiles(d) {
   if (flEdit && flEdit.mk && here) box.appendChild(flRow({ mk: true, dir: true, name: t('flNewName'), path: '' }, here));
   shown.forEach(function (f) { if (f.dir) dirs++; box.appendChild(flRow(f, here)); });
   flToolbar(here);
-  setText($('flfree'), d && d.free != null ? t('flFree', { free: gb(d.free), total: gb(d.total) }) : '');
+  setText($('flfree'), d && d.free != null && d.total ? t('flFree', { free: gb(d.free), total: gb(d.total) }) : '');
   $('flup').disabled = !(d && here && d.parent != null);
   $('flmk').hidden = !here;
   setText($('flcount'), d ? t('flCount', { d: dirs, f: shown.length - dirs }) : '');
@@ -5708,7 +6126,8 @@ async function flInstall(f) {
   openInstall();
   loadInstall();
 }
-function flStartRename(f) { flMenu = null; flEdit = { path: f.path }; renderFiles(filesData); }
+function flStartRename(f) {
+  flMenu = null; flEdit = { path: f.path }; renderFiles(filesData); }
 function flEditKey(e, f, inp) {
   e.stopPropagation();
   var k = e.key || KEYS[e.keyCode];
@@ -5899,7 +6318,7 @@ $('bpall').onclick = function () {
   if (n) ask(t('bpAllTitle'), t('bpAllText', { n: n }), t('bpDeleteAll'), function () { post('/api/backports/delete-all'); });
 };
 function driveButtons(id) {
-  var at = '#' + (id || 'drivelist');
+  var at = '#' + (id || 'drives');
   return Array.prototype.slice.call(document.querySelectorAll(at + ' button, ' + at + ' input[type="checkbox"], ' + at + ' input[type="text"]'))
     .filter(function (b) { return b.offsetWidth > 0 && !b.disabled; });
 }
@@ -6644,7 +7063,12 @@ function closeConfirm() {
   else if (modalOpen()) $('m-close').focus();
   else focusChip();
 }
+var confirmNo = null;
 function ask(title, message, yes, fn) {
+  $('cyes').className = 'danger';
+  $('cyes').hidden = false;
+  setText($('cno'), t('cancel'));
+  confirmNo = null;
   $('cextra').hidden = true;
   $('cextra').textContent = '';
   $('confirm').firstElementChild.className = 'dialog';
@@ -6657,7 +7081,7 @@ function ask(title, message, yes, fn) {
   syncInert();
   $('cno').focus();
 }
-$('cno').onclick = function () { confirmFn = null; closeConfirm(); };
+$('cno').onclick = function () { var no = confirmNo; confirmNo = confirmFn = null; closeConfirm(); if (no) no(); };
 $('cyes').onclick = function () {
   var fn = confirmFn;
   confirmFn = null;
@@ -6683,7 +7107,7 @@ function unCopies(g, lists) {
   return list.map(function (x) { return x.g; });
 }
 function confirmFocusables() {
-  var boxes = [].slice.call($('cextra').querySelectorAll('input'));
+  var boxes = [].slice.call($('cextra').querySelectorAll('input, button'));
   return boxes.concat([$('cno'), $('cyes')]);
 }
 function askUninstall(g, lists) {
@@ -7385,6 +7809,7 @@ function setView(v) {
   if (v === 'rules') loadRules(rulesDir);
   if (v === 'files') { loadFiles(filesDir); pollFilesJob(); }
   if (v === 'install') loadInstall();
+  if (v === 'drives' && dtab === 'net') loadNet();
   renderInstallTab();
   saveNav();
 }
@@ -7452,8 +7877,10 @@ function moveInDrives(t, key, id) {
   var list = driveButtons(id), i = list.indexOf(t);
   if (i < 0) return;
   if (key === 'ArrowRight' || key === 'ArrowLeft') {
-    var sib = key === 'ArrowLeft' ? t.previousElementSibling : t.nextElementSibling;
-    if (sib && (sib.tagName === 'BUTTON' || sib.tagName === 'INPUT') && !sib.hidden && !sib.disabled) sib.focus();
+    var at = t.parentNode.tagName === 'LABEL' ? t.parentNode : t;
+    var sib = key === 'ArrowLeft' ? at.previousElementSibling : at.nextElementSibling;
+    if (sib && sib.tagName === 'LABEL') sib = sib.querySelector('input');
+    if (sib && (sib.tagName === 'BUTTON' || sib.tagName === 'INPUT') && !sib.hidden && !sib.disabled && !(sib.parentNode.hidden)) sib.focus();
     else if (key === 'ArrowLeft') focusRail();
   } else if (list[i + (key === 'ArrowUp' ? -1 : 1)]) list[i + (key === 'ArrowUp' ? -1 : 1)].focus();
   else if (key === 'ArrowUp' && bannerButtons().length) bannerButtons()[0].focus();
@@ -7652,7 +8079,7 @@ function renderAll() {
   applyUi(uiNow);
   fillLangSelect();
   setText($('logtoggle'), t(logOpen ? 'hideLog' : 'showLog'));
-  ['offline', 'lowspace', 'paused', 'smsg', 'fmsg', 'eject', 'amprstatus', 'amprmsg', 'hdmsg', 'srmsg', 'flmsg', 'imsg', 'scanstt'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
+  ['offline', 'lowspace', 'paused', 'smsg', 'fmsg', 'eject', 'amprstatus', 'amprmsg', 'hdmsg', 'dmsg', 'srmsg', 'flmsg', 'imsg', 'scanstt'].forEach(function (id) { if ($(id)._live) live($(id), $(id)._live); });
   renderUpdate();
   if (state) {
     var games = Array.isArray(state.games) ? state.games : [];

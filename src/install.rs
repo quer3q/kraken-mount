@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -496,14 +496,20 @@ impl Drop for DriveHold {
     }
 }
 
-/// For eject: Err when an install from under `dir` (ends in `/`) runs or waits, else no new one
-/// is queued from there until the hold drops. Checked and set under the queue lock, as enqueue.
+/// For eject: Err when an install from under `dir` (ends in `/`) runs or waits, or another drive
+/// is held now (one slot, never taken over), else no new one is queued from there until the hold
+/// drops. Checked and set under the queue lock, as enqueue.
 pub fn hold_drive(dir: &str) -> Result<DriveHold, ()> {
     let (j, _) = jobs();
     if j.current.iter().chain(&j.queue).any(|e| e.job.id.starts_with(dir)) {
         return Err(());
     }
-    *EJECTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.to_string());
+    let mut slot = EJECTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(held) = slot.as_ref() {
+        log!("install: hold of {dir} refused: {held} is being released");
+        return Err(());
+    }
+    *slot = Some(dir.to_string());
     Ok(DriveHold)
 }
 
@@ -532,6 +538,15 @@ fn set(f: impl FnOnce(&mut Job)) {
 struct Stamp(u64, u64, u64, i64, i64);
 
 fn stamp(path: &Path) -> std::io::Result<Stamp> {
+    let p = path.to_string_lossy();
+    if crate::netfs::is_virtual(&p) {
+        // A network or NTFS file has no inode here: size and mtime. ponytail: these protocols give no file identity, so a same-size, same-second swap during an install is not detected.
+        let e = crate::netfs::stat(&p)?;
+        if e.dir {
+            return Err(std::io::Error::other("not a regular file"));
+        }
+        return Ok(Stamp(0, 0, e.size, e.mtime, 0));
+    }
     let m = std::fs::symlink_metadata(path)?;
     if !m.is_file() {
         return Err(std::io::Error::other("not a regular file (a link is never followed)"));
@@ -663,7 +678,7 @@ pub fn serve_conn(mut conn: TcpStream, head: &str) {
 }
 
 /// Answers one request; Ok(true) when the connection may carry another.
-fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(File, Instant)>)
+fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(crate::netfs::Reader, Instant)>)
     -> std::io::Result<bool> {
     let Some(h) = parse_head(text) else { return not_found(conn, false) };
     let head_only = h.method == "HEAD";
@@ -708,23 +723,21 @@ fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(Fi
 
 /// Sends bytes `start..end`, marking each chunk covered. The file is opened once per connection
 /// and checked against the job's stamp then and every RECHECK.
-fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>, start: u64, end: u64)
+fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(crate::netfs::Reader, Instant)>, start: u64, end: u64)
     -> std::io::Result<()> {
     let changed = || format!("{} changed while it was being installed", srv.path.display());
     match file {
         Some(_) => {}
         None => {
-            let f = File::open(&srv.path).map_err(|e| srv.fail(format!("open: {e}")))?;
-            let m = f.metadata().map_err(|e| srv.fail(format!("stat: {e}")))?;
-            let same = Stamp(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == srv.stamp;
-            if !same || stamp(&srv.path).ok().as_ref() != Some(&srv.stamp) {
+            let f = crate::netfs::open(&srv.path.to_string_lossy()).map_err(|e| srv.fail(format!("open: {e}")))?;
+            // Stamped after the open: a file replaced before it shows a new stamp.
+            if f.size() != srv.stamp.2 || stamp(&srv.path).ok().as_ref() != Some(&srv.stamp) {
                 return Err(srv.fail(changed()));
             }
             *file = Some((f, Instant::now()));
         }
     }
     let (f, checked) = file.as_mut().expect("opened above");
-    f.seek(SeekFrom::Start(start)).map_err(|e| srv.fail(format!("seek: {e}")))?;
     // Sized to the range: the installer sends many small ones.
     let mut buf = vec![0u8; usize::try_from(end - start).map_or(SEND_CHUNK, |n| n.min(SEND_CHUNK))];
     let mut at = start;
@@ -740,7 +753,7 @@ fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>,
             *checked = Instant::now();
         }
         let want = usize::try_from(end - at).map_or(SEND_CHUNK, |n| n.min(SEND_CHUNK));
-        f.read_exact(&mut buf[..want]).map_err(|e| srv.fail(format!("read at {at}: {e}")))?;
+        scan::read_exact_at(f, &mut buf[..want], at).map_err(|e| srv.fail(format!("read at {at}: {e}")))?;
         conn.write_all(&buf[..want])?;
         let mut live = srv.live();
         live.coverage.add(at, at + want as u64);
@@ -883,13 +896,30 @@ fn run(state: &State, e: &Entry) -> String {
     let s = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if s.install_delete_source {
         let roots = crate::storage::owned_roots(&s.scan_paths);
-        match crate::web::safe_delete_source(&e.src, &roots).map_err(String::from)
-            .and_then(|()| std::fs::remove_file(path).map_err(|e| e.to_string())) {
+        let p = path.to_string_lossy();
+        let safe = if crate::netfs::is_virtual(&p) { net_delete_ok(&p) } else { crate::web::safe_delete_source(&e.src, &roots).map_err(String::from) };
+        match safe.and_then(|()| crate::netfs::remove(&p).map_err(|e| e.to_string())) {
             Ok(()) => log!("install {tid}: source deleted ({})", path.display()),
             Err(err) => log!("install {tid}: source not deleted ({}): {err}", path.display()),
         }
     }
     "done".into()
+}
+
+/// `safe_delete_source` for a network or NTFS package: a .pkg file inside its storage's packages
+/// folder (the scan root there); an NTFS volume has none, so its packages are never deleted.
+pub(crate) fn net_delete_ok(p: &str) -> Result<(), String> {
+    let outside = || "source path is outside scan roots".to_string();
+    let s = p.strip_prefix("net://").and_then(|r| crate::netfs::store::get(r.split('/').next()?)).ok_or_else(outside)?;
+    let root = format!("net://{}/{}", s.id, s.packages.trim_matches('/'));
+    let path = Path::new(p);
+    if s.packages.trim_matches('/').is_empty() || path == Path::new(&root) || !path.starts_with(&root) {
+        return Err(outside());
+    }
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkg")) || crate::netfs::stat(p).map_or(true, |e| e.dir) {
+        return Err("source path is missing or not a .pkg file".into());
+    }
+    Ok(())
 }
 
 /// A base game: marker first, then Kraken's own home-screen entry goes, so the install gets a clean
@@ -1057,13 +1087,12 @@ fn token() -> String {
 
 /// The content id of the package at `path` (the CNT header's 0x40, 36 ASCII bytes).
 fn content_id_of(path: &Path) -> Option<String> {
-    let mut f = File::open(path).ok()?;
+    let f = crate::netfs::open(&path.to_string_lossy()).ok()?;
     let mut outer = [0u8; 0x100];
-    f.read_exact(&mut outer).ok()?;
+    scan::read_exact_at(&f, &mut outer, 0).ok()?;
     let (at, _) = scan::cnt_offset(&outer)?;
-    f.seek(SeekFrom::Start(at.checked_add(0x40)?)).ok()?;
     let mut id = [0u8; 36];
-    f.read_exact(&mut id).ok()?;
+    scan::read_exact_at(&f, &mut id, at.checked_add(0x40)?).ok()?;
     let id = std::str::from_utf8(&id).ok()?;
     id.bytes().all(|b| b.is_ascii_graphic()).then(|| id.to_string())
 }

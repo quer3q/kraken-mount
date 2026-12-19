@@ -658,6 +658,7 @@ fn handle(state: &Arc<State>, mut conn: TcpStream, smp: bool) -> std::io::Result
     };
     let reason = match r.code {
         200 => "OK",
+        202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
         404 => "Not Found",
@@ -871,6 +872,19 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         },
         ("POST", "/api/backports/delete-all") => delete_backports(state),
         ("POST", "/api/eject") => eject(state, body),
+        ("GET", "/api/network") => reply(200, "application/json", crate::netfs::store::status_json().to_string()),
+        ("POST", "/api/network/save") => network_save(body),
+        ("POST", "/api/network/pair") => network_pair(body),
+        ("POST", "/api/network/pair/cancel") => {
+            crate::netfs::flink::cancel_pair();
+            no_content()
+        }
+        ("POST", "/api/network/forget") => network_forget(body),
+        ("POST", "/api/network/refresh") => {
+            crate::netfs::store::refresh();
+            no_content()
+        }
+        ("POST", "/api/ntfs/write") => ntfs_write(body),
         ("POST", "/api/purge") => {
             log!("cache purge requested");
             state.purge.store(true, Ordering::SeqCst);
@@ -1219,11 +1233,16 @@ fn api_state(state: &State) -> Vec<u8> {
         && !all_games.iter().any(|g| g.src.kind == Kind::Ps4Pkg && g.src.path == p.path))
         .map(|p| ps4_pkg_card(p, installed.get(p.title_id.as_str()))));
     let all = storage::drives();
-    let drives: Vec<_> = all
+    let mut drives: Vec<_> = all
         .iter()
         .map(|d| serde_json::json!({"mount": d.mount, "label": d.label, "kind": d.kind, "total": d.total, "free": d.free,
             "ejectable": storage::ejectable(&d.mount)}))
         .collect();
+    // Network and NTFS drives: after the local ones; `free` and every local-mount use stay on `all`.
+    drives.extend(crate::netfs::store::drives().into_iter().map(|mut d| {
+        d["ejectable"] = (d["kind"] == "ntfs").into();
+        d
+    }));
     let free = all.iter().find(|d| d.mount == "/data").map_or(0, |d| d.free);
     let log = log_tail();
     let log = String::from_utf8_lossy(&log);
@@ -1373,7 +1392,12 @@ fn row_json(r: &InstallRow) -> serde_json::Value {
 /// dlc_installed.
 fn install_rows(state: &State, games: &[Game], installed: &HashMap<&str, (&str, bool)>,
     results: &[(String, String)], ask: bool) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
-    let packages = state.packages.lk().clone();
+    let mut packages = state.packages.lk().clone();
+    for p in crate::netfs::store::packages() {
+        if !packages.iter().any(|q| q.path == p.path) {
+            packages.push(p);
+        }
+    }
     let dups: Vec<Source> = games.iter().filter(|g| g.status == "duplicate").map(|g| g.src.clone()).collect();
     let (can, kept) = install_lists(&packages, &dups, installed, &|cid| dlc_installed(cid, results, ask));
     (can.iter().map(row_json).collect(), kept.iter().map(row_json).collect())
@@ -1423,9 +1447,19 @@ fn post_install(state: &State, body: &[u8]) -> Reply {
         Ok(p) => p,
         Err(r) => return r,
     };
+    let text = path.to_string_lossy();
+    let virt = crate::netfs::is_virtual(&text);
+    if virt && !text.to_ascii_lowercase().ends_with(".pkg") {
+        return reply(400, "text/plain", "body: expected the path of a .pkg");
+    }
     let game = state.games.lk().iter().find(|g| g.src.path == path).map(|g| g.src.clone());
     let item = match game {
         Some(src) => crate::install::Item::Game(src),
+        // A network or NTFS package: classified now, through netfs (its own timeouts).
+        None if virt => match crate::scan::package_at(&text) {
+            Some(p) => crate::install::Item::Pkg(p),
+            None => return reply(404, "text/plain", "not a readable .pkg package"),
+        },
         None => match state.packages.lk().iter().find(|p| p.path == path) {
             Some(p) => crate::install::Item::Pkg(p.clone()),
             None => return reply(404, "text/plain", "not a game or package of the last scan"),
@@ -1438,6 +1472,9 @@ fn post_install(state: &State, body: &[u8]) -> Reply {
     let uninstalling = UNINSTALLING.lk();
     if uninstalling.as_deref() == Some(tid.as_str()) {
         return reply(409, "text/plain", "the game is being uninstalled");
+    }
+    if virt && crate::files::writing(Path::new(&path)) {
+        return reply(409, "text/plain", "the package is still being copied");
     }
     match crate::install::enqueue(item) {
         Ok(()) => no_content(),
@@ -1455,9 +1492,10 @@ fn delete_source(state: &State, body: &[u8]) -> Reply {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let Ok(_work) = state.work.try_lock() else {
+    let Ok(work) = state.work.try_lock() else {
         return reply(409, "text/plain", "a scan or build is in progress; try again in a moment");
     };
+    let mut work = Some(work);
     let (current, queue, results) = crate::install::snapshot();
     let id = path.to_string_lossy();
     if current.iter().chain(&queue).any(|j| j.id == id) {
@@ -1482,11 +1520,27 @@ fn delete_source(state: &State, body: &[u8]) -> Reply {
     };
     let src = Source { path: path.clone(), kind: Kind::Pkg, title_id: tid.clone(), title_name: String::new(),
         version: String::new(), drive: String::new(), size: 0, backport: None, image: None };
-    if let Err(reason) = safe_delete_source(&src, &roots) {
+    // A virtual row: install.rs's rule (only inside the storage's packages folder), removed through netfs.
+    let virt = crate::netfs::is_virtual(&id);
+    // The hold keeps an install or a Files job off the package once the work lock is gone.
+    // ponytail: a Files job started on a folder above it during the removal is not stopped; at worst one of the two fails.
+    let _hold = match virt.then(|| crate::install::hold_drive(&id)) {
+        Some(Err(())) => return reply(409, "text/plain", "the package is queued or installing"),
+        h => h,
+    };
+    if virt && (crate::files::uses(&id) || crate::files::writing(&path)) {
+        return reply(409, "text/plain", "a file job is using the package");
+    }
+    if virt {
+        drop(work.take()); // network I/O (stat, remove) must not hold up the scan and builds
+    }
+    let safe = if virt { crate::install::net_delete_ok(&id) } else { safe_delete_source(&src, &roots).map_err(String::from) };
+    if let Err(reason) = safe {
         log!("{tid}: delete of the installed .pkg {} rejected: {reason}", path.display());
         return reply(409, "text/plain", reason);
     }
-    if let Err(e) = fs::remove_file(&path) {
+    let removed = if virt { crate::netfs::remove(&id) } else { fs::remove_file(&path) };
+    if let Err(e) = removed {
         log!("{tid}: delete of the installed .pkg {}: {e}", path.display());
         return reply(500, "text/plain", e.to_string());
     }
@@ -2600,10 +2654,134 @@ fn disk_len(source: &str) -> usize {
     }
 }
 
+/// A request body that is a JSON object with strings of at most 512 bytes (untrusted LAN input).
+fn net_object(body: &[u8]) -> Result<serde_json::Value, Reply> {
+    let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| reply(400, "text/plain", "body: expected JSON"))?;
+    let obj = v.as_object().ok_or_else(|| reply(400, "text/plain", "body: expected a JSON object"))?;
+    if obj.values().any(|x| x.as_str().is_some_and(|s| s.len() > 512) || x.is_array() || x.is_object()) {
+        return Err(reply(400, "text/plain", "body: a value is too long or not a plain value"));
+    }
+    Ok(v)
+}
+
+/// A storage id (`[a-z0-9]{1,16}`) or NTFS volume name (`[A-Za-z0-9]{1,32}`).
+fn net_name(s: &str, upper: bool) -> bool {
+    (1..=if upper { 32 } else { 16 }).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || (upper && c.is_ascii_uppercase()))
+}
+
+fn net_fail((code, msg): (u16, String)) -> Reply {
+    reply(code, "text/plain", msg)
+}
+
+/// POST /api/network/save: validation is store::upsert's; the body here only has to be a plain object.
+fn network_save(body: &[u8]) -> Reply {
+    let v = match net_object(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let str_ok = ["id", "name", "protocol", "host", "user", "packages"].iter().all(|k| v[*k].is_null() || v[*k].is_string());
+    let pass_ok = v["pass"].is_null() || v["pass"].is_string();
+    let port_ok = v["port"].is_null() || v["port"].as_u64().is_some_and(|p| p <= 65535);
+    if !str_ok || !pass_ok || !port_ok {
+        return reply(400, "text/plain", "body: id, name, protocol, host, user, packages, pass must be strings and port a number 0 to 65535");
+    }
+    match crate::netfs::store::upsert(&v) {
+        Ok(id) => reply(200, "application/json", serde_json::json!({"id": id}).to_string()),
+        Err(e) => net_fail(e),
+    }
+}
+
+/// POST /api/network/pair {host, port?}: 202, the UI polls GET /api/network for the pairing.
+fn network_pair(body: &[u8]) -> Reply {
+    let v = match net_object(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(host) = v["host"].as_str().map(str::trim).filter(|h| !h.is_empty() && h.len() <= 253) else {
+        return reply(400, "text/plain", "host: expected an address");
+    };
+    let port = match &v["port"] {
+        serde_json::Value::Null => 0,
+        p => match p.as_u64().filter(|&p| p <= 65535) {
+            Some(p) => p as u16,
+            None => return reply(400, "text/plain", "port: expected 0 to 65535"),
+        },
+    };
+    match crate::netfs::flink::pair(host, port) {
+        Ok(()) => reply(202, "text/plain", ""),
+        Err(e) => net_fail(e),
+    }
+}
+
+/// POST /api/network/forget, body = the storage id.
+fn network_forget(body: &[u8]) -> Reply {
+    let id = String::from_utf8_lossy(body).trim().to_string();
+    if !net_name(&id, false) || crate::netfs::store::get(&id).is_none() {
+        return reply(404, "text/plain", "no such storage");
+    }
+    match crate::netfs::store::forget(&id) {
+        Ok(()) => no_content(),
+        Err(e) => net_fail(e),
+    }
+}
+
+/// POST /api/ntfs/write {vol, on}: the volume's write switch; the refusal text is the driver's reason.
+fn ntfs_write(body: &[u8]) -> Reply {
+    let v = match net_object(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (Some(vol), Some(on)) = (v["vol"].as_str(), v["on"].as_bool()) else {
+        return reply(400, "text/plain", "body: expected {vol, on}");
+    };
+    if !net_name(vol, true) || !crate::netfs::ntfs::volumes().iter().any(|x| x.id == vol) {
+        return reply(404, "text/plain", "no such NTFS drive");
+    }
+    if !on && crate::files::uses(&format!("ntfs://{vol}/")) {
+        return reply(409, "text/plain", "a file job is using the drive");
+    }
+    match crate::netfs::ntfs::set_writable(vol, on) {
+        Ok(()) => no_content(),
+        Err(e) => {
+            log!("ntfs {vol}: write {on} refused: {e}");
+            reply(409, "text/plain", e)
+        }
+    }
+}
+
+/// POST /api/eject of `ntfs://<vol>`: no install or Files job on it, then sync + unmount (ntfs.rs).
+fn eject_ntfs(path: &str) -> Reply {
+    let vol = path.strip_prefix("ntfs://").unwrap_or_default();
+    if !net_name(vol, true) || !crate::netfs::ntfs::volumes().iter().any(|x| x.id == vol) {
+        return reply(404, "text/plain", "no such NTFS drive");
+    }
+    let prefix = format!("ntfs://{vol}/");
+    // The hold first: no job starts from the volume while its files are checked and it is released.
+    let Ok(_hold) = crate::install::hold_drive(&prefix) else {
+        return reply(409, "text/plain", "an install runs from that drive, or another drive is being ejected");
+    };
+    if crate::files::uses(&prefix) {
+        return reply(409, "text/plain", "a file job is using the drive");
+    }
+    match crate::netfs::ntfs::eject(vol) {
+        Ok(()) => {
+            log!("eject {path}: done");
+            no_content()
+        }
+        Err(e) => {
+            log!("eject {path}: {e}");
+            reply(409, "text/plain", e)
+        }
+    }
+}
+
 /// POST /api/eject: unmounts our titles on the drive, then asks the system to eject it (SMP
 /// run_usb_eject_job). `work` is held throughout so the scan loop cannot remount meanwhile.
 fn eject(state: &State, body: &[u8]) -> Reply {
     let path = String::from_utf8_lossy(body).into_owned();
+    if path.starts_with("ntfs://") {
+        return eject_ntfs(&path);
+    }
     if !storage::ejectable(&path) {
         return reply(400, "text/plain", "not an ejectable drive");
     }
@@ -2624,7 +2802,7 @@ fn eject(state: &State, body: &[u8]) -> Reply {
     // Held to the end: no install or Files job on the drive starts while it is released.
     let Ok(_hold) = crate::install::hold_drive(&format!("{path}/")) else {
         log!("eject {path} refused: an install from it is running or queued");
-        return reply(409, "text/plain", "an install is running");
+        return reply(409, "text/plain", "an install runs from that drive, or another drive is being ejected");
     };
     // After the hold, so a Files job cannot start in between (files::start checks install::ejecting).
     // ponytail: any Files job refuses (its paths may be on any drive); a stuck job blocks eject until cancelled.

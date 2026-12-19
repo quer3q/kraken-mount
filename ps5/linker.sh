@@ -15,6 +15,6 @@ obj=/work/target/ps5/shim
 mapfile -t wraps < /work/ps5/shim/syscalls.link
 # rustc passes -nodefaultlibs, so the SDK's native imports are named here.
 exec "$PS5_PAYLOAD_SDK/bin/prospero-clang" "${args[@]}" \
-  "$obj/freebsd11.o" "$obj/syscalls.o" "$obj/entry.o" "$obj/compat.o" "$obj/usb.o" "$obj/installer.o" "$obj/appdb.o" "$obj/sqlite3.o" "${wraps[@]}" \
+  "$obj/freebsd11.o" "$obj/syscalls.o" "$obj/entry.o" "$obj/compat.o" "$obj/usb.o" "$obj/installer.o" "$obj/appdb.o" "$obj/sqlite3.o" "$obj"/ntfsb_*.o "$obj/ntfs3g.o" /opt/ntfs-3g/lib/libntfs-3g.a "${wraps[@]}" \
   -Wl,--wrap=main -Wl,--wrap=fcntl -Wl,--wrap=cpuset_getaffinity -Wl,--wrap=pthread_set_name_np -Wl,--error-limit=0 \
   -ldl -lunwind -lc -lkernel_web -lSceLibcInternal -lSceNet -lSceSsl -lSceHttp -lSceSystemService -lSceUserService -lSceNotification -lSceAppInstUtil -lSceIpmi

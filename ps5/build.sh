@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ "${1:-}" != --inside ]]; then
-  docker build -t kraken-mount-ps5 ps5
+  # The NTFS-3G patch lives in vendor/ntfs-3g: a named build context, the image's own context stays ps5/.
+  docker build --build-context ntfs3g=vendor/ntfs-3g -t kraken-mount-ps5 ps5
   exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e CARGO_HOME=/work/target/ps5/cargo -v "$PWD:/work" kraken-mount-ps5 ps5/build.sh --inside
 fi
@@ -14,6 +15,10 @@ fi
 # The bundled dlc_emu and pgo_stub (src/cache.rs EMUS) too.
 (cd vendor/dlc_emu && sha256sum -c --strict SHA256SUMS)
 (cd vendor/pgo_stub && sha256sum -c --strict SHA256SUMS)
+# The vendored raw-disk and partition code (PS5-NTFS-BROWSER, VERSION) is byte for byte, and so is the
+# NTFS-3G patch the image was built with (VERSION).
+(cd vendor/ntfs-browser && sha256sum -c --strict SHA256SUMS)
+(cd vendor/ntfs-3g && sha256sum -c --strict SHA256SUMS)
 
 out=target/ps5
 cc="$PS5_PAYLOAD_SDK/bin/prospero-clang"
@@ -23,6 +28,13 @@ for src in ps5/shim/freebsd11.c ps5/shim/syscalls.S ps5/entry.c ps5/compat.c ps5
   "$cc" -O2 -Wall -Wextra -Werror -c "$src" -o "$out/shim/$name.o"
 done
 "$cc" -O2 -Wall -Wextra -Werror -I/opt/sqlite -c ps5/appdb.c -o "$out/shim/appdb.o"
+# The NTFS shim over libntfs-3g (Dockerfile, /opt/ntfs-3g); its headers are third-party: -isystem.
+"$cc" -O2 -Wall -Wextra -Werror -isystem /opt/ntfs-3g/include -Ivendor/ntfs-browser -c ps5/ntfs3g.c -o "$out/shim/ntfs3g.o"
+# bdev and part are third-party code: no -Werror (ntfsb_ prefix keeps the objects apart).
+rm -f "$out"/shim/ntfsb_*.o
+for name in bdev part; do
+  "$cc" -O2 -Ivendor/ntfs-browser -c "vendor/ntfs-browser/$name.c" -o "$out/shim/ntfsb_$name.o"
+done
 # The SQLite amalgamation (Dockerfile) is third-party code: no -Werror.
 "$cc" -Os -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 \
   -c /opt/sqlite/sqlite3.c -o "$out/shim/sqlite3.o"

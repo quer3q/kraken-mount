@@ -15,6 +15,7 @@ mod files;
 mod launch;
 mod memo;
 mod net;
+mod netfs;
 mod ps4fake;
 mod register;
 mod scan;
@@ -1206,6 +1207,8 @@ fn main() {
     }
     let web_state = state.clone();
     std::thread::spawn(move || web::serve(web_state, listener));
+    // After the web server is up; it spawns its own thread and never blocks.
+    netfs::store::start();
     // The web UI is up; nothing mounts until ShadowMount+ is gone.
     wait_ready(&state);
     // After wait_ready: ShadowMount+ writes the same fan byte.
