@@ -677,6 +677,13 @@ pub fn ng_dropped(tid: &str) -> bool {
         .is_some_and(|v| v["ampr"] == "drop")
 }
 
+/// The title's fakelib is empty by overlay_off (a PS4 title or the setting): launch mounts only the fonts.
+pub fn overlay_off_state(tid: &str) -> bool {
+    fs::read(dir(tid).join(AMPR_STATE)).ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v["overlay_off"] == true)
+}
+
 /// The `.done` stamp's "backport" of title `tid` (the backport dir the cache was built with); None
 /// without a cache or a backport (the `backports` setting off leaves it out).
 pub fn stamp_backport(tid: &str) -> Option<String> {

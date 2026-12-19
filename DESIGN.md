@@ -223,7 +223,7 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `install_delete_source` | false | delete the source `.pkg` once the console reports its install done (the checks of `/api/delete`'s source delete: inside a scan root, no symlink, a `.pkg`); the Install screen's checkbox and a Settings switch |
 | `add_emulators` | true | add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators to a game's fakelib when it needs them and ships none (a change only refreshes `fakelib/`) |
 | `playgo_off` | [] | array of title ids (`playgo_off = ["PPSA01556"]`) that get no bundled PlayGo stub: pgo_stub is neither added nor upgraded, a `libScePlayGo.sprx` the game or backport ships stays as shipped; the dlc_emu set is unaffected. Per game from the UI (`POST /api/playgo/<TID>`); a change only refreshes `fakelib/` |
-| `overlay_off` | [] | array of title ids whose cache gets an empty `fakelib/`, so launch mounts no overlay: not the game's or backport's fakelib, not ampr-emu-ng, not the emulators; like any empty `fakelib/`, the launch watcher then mounts nothing in its sandbox but the read-only fonts (no `/data`, USB or writable `/app0`): the title runs as registered; an installed title's backport redirects into `/app0` still apply (see Launch). Folder and installed games only: a Kraken-mounted pkg needs ampr-emu-ng's pkg mode, so the web refuses it for a pkg (409) and a pkg source of a listed title keeps its fakelib. Set only by launchers (`/api/v1/games/fakelib`, e.g. Playden for its titles): the game sheet has no switch; a change only refreshes `fakelib/` |
+| `overlay_off` | [] | array of title ids whose cache gets an empty `fakelib/`, so launch mounts no overlay: not the game's or backport's fakelib, not ampr-emu-ng, not the emulators; the launch watcher then mounts nothing in its sandbox but the read-only fonts (no `/data`, USB or writable `/app0`; any other empty `fakelib/` gets them, see Launch): the title runs as registered; an installed title's backport redirects into `/app0` still apply (see Launch). Folder and installed games only: a Kraken-mounted pkg needs ampr-emu-ng's pkg mode, so the web refuses it for a pkg (409) and a pkg source of a listed title keeps its fakelib. Set only by launchers (`/api/v1/games/fakelib`, e.g. Playden for its titles): the game sheet has no switch; a change only refreshes `fakelib/` |
 | `ampr_off` | [] | array of title ids of plain folder games that get no ampr-emu-ng even with `inject_ampr` (a game that dies right after the ampr-emu-ng notice); unlike `overlay_off`, the game's own `fakelib/` and the emulators stay. zstd and LZ4 folders (their packs need ampr-emu-ng) and pkg games always get it, listed or not (`Settings::ng_folder`). Per game from the game sheet's ampr-emu-ng switch (`POST /api/ng/<TID>`); a change only refreshes `fakelib/` |
 | `ampr_auto_update` | true | once per start, download a newer ampr-emu-ng release from GitHub (a hand-placed `libSceAmpr.sprx` is kept) |
 | `backports` | true | apply `<scan root>/backports/<TID>*` |
@@ -660,7 +660,7 @@ mount of the ampr dir. Also nullfs of `/data` at `<sandbox>/data`, plus a nullfs
 game), as SMP does, so a homebrew can write its own files on its drive (#171); `/data` stays read-write. Every title
 gets a read-only nullfs of `/preinst/common/font` at `<sandbox>/preinst/common/font` when it exists (the console's fonts
 for homebrew text, also a PPSA-id homebrew such as PPSA99008; SMP `mount_sandbox_fonts`; `Session::mount_fonts`), with or without an overlay: with an empty
-`fakelib/` the watcher still waits for `<x>/common/lib` and mounts only the fonts. No setting. Then, once the system's
+`fakelib/` the watcher still waits for `<x>/common/lib`, then mounts only the fonts for an `overlay_off` title and everything else here as for an overlay session otherwise. No setting. Then, once the system's
 `<sandbox>/app0` is mounted: when it is read-only, a read-write nullfs of `/system_ex/app/<TID>` (the
 registered stack, backport unionfs included) over it; for a pkg game, a nullfs of the pkg's folder
 (from the `.done` stamp's "source") at `<sandbox>/app0/kraken`; ng opens the .pkg named in `/app0/kraken.image`.
@@ -739,10 +739,12 @@ not trusted for the rest of the run. When the sandbox goes, or 11 s (`PENDING_TI
 without an exec and the probe does not answer: logged with the raw probe values and toasted (`notify`, read from
 the settings file) `Kraken Mount: <TID> did not start: kstuff is not running` (`i18n::kstuff_missing`); only
 logged when the probe was found wrong earlier in the run. Adopted sessions get no check.
-PS4 session (`scan::ps4`): no fakelib overlay, no backport/NSFS redirects, no `mount_fonts`, no kstuff "not running" toast; the data/USB nullfs mounts and the writable `/app0` stay for a PS4 folder game; a fake-installed one (`.done` kind `ps4pkg`) gets nothing mounted in its sandbox (`mount_data` returns first), the session only tracks the process. It still counts as running (`.done` stamp). Console-tested with one PS4 folder and one fake install (FW 13.60).
+PS4 session (`scan::ps4`): no fakelib overlay, no backport/NSFS redirects, no `mount_fonts`, no kstuff "not running" toast; a PS4 folder game gets nothing mounted in its sandbox either (its `fakelib/` is empty by `overlay_off`); a fake-installed one (`.done` kind `ps4pkg`) gets nothing mounted in its sandbox (`mount_data` returns first), the session only tracks the process. It still counts as running (`.done` stamp).
 When a session's cleanup ends, `register::spawn_snd0info(<TID>, 0)` (own thread).
-No overlay when neither layer applies, and with an empty `fakelib/` (an `overlay_off` title) no sandbox mount at all
-but the fonts (an installed title still gets its backport redirects).
+No overlay when neither layer applies. An empty `fakelib/` keeps the session: for an `overlay_off` title (`.ampr` has
+`"overlay_off": true`, `cache::overlay_off_state`; every PS4 title, which gets not even the fonts) only the fonts are mounted, else `mount_data` runs as for a
+title whose overlay mounted (`/data`, drive aliases, fonts, and for a non-installed title the writable `/app0` and
+`/app0/kraken`), on the fast path, the exec pass and an adopted session alike (an installed title still gets its backport redirects).
 A title whose `.done` kind is `installed` (`cache::stamp_kind`) gets the fakelib overlay, the `/data`, USB and
 font nullfs mounts and the backport redirects below only: no writable `/app0` (there is no `/system_ex/app/<TID>`
 of ours), no `/app0/kraken`; `/app0` stays the system's mount, with the backport's loose files redirected into it.

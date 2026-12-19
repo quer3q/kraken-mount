@@ -549,6 +549,17 @@ impl Session {
         }
     }
 
+    /// An empty fakelib: by overlay_off (every PS4 title) only the fonts, else what an overlay session gets.
+    fn mount_bare(&mut self, lib: &str) {
+        if crate::scan::ps4(&self.tid) || crate::cache::overlay_off_state(&self.tid) {
+            tlog!("{} overlay_off: no /data or drive mounts", self.tid);
+            self.mount_fonts(lib);
+        } else {
+            tlog!("{} empty fakelib: no overlay; mounting /data and drives", self.tid);
+            self.mount_data(lib);
+        }
+    }
+
     /// SMP mount_sandbox_directory: nullfs of /data and every mounted /mnt/usbN, /mnt/extN in the
     /// sandbox (ng needs /data; the sandbox has none), then the fonts, writable /app0, /app0/kraken.
     fn mount_data(&mut self, lib: &str) {
@@ -782,7 +793,7 @@ impl Session {
             if let Ok(t) = top_mount(&lib) {
                 if t.on == lib {
                     match self.srcs.iter().position(|x| is_our_overlay(&t, x)) {
-                        None if self.srcs.is_empty() => self.mount_fonts(&lib),
+                        None if self.srcs.is_empty() => self.mount_bare(&lib),
                         Some(i) if i + 1 == self.srcs.len() => tlog!("{tid} common/lib already has our overlay: {lib}"),
                         Some(i) => {
                             tlog!("{tid} common/lib has our layer {}; mounting the rest", self.srcs[i]);
@@ -1257,10 +1268,6 @@ impl Watcher {
             old.unmount_pass();
         }
         let mut s = Session::new(tid);
-        // Still a session: `running` must hold the title, and it gets the fonts.
-        if s.srcs.is_empty() {
-            tlog!("{tid} empty fakelib, nothing to overlay; not mounting");
-        }
         s.ready = Some((s.seen, false));
         if s.ready_step(name) {
             self.sessions.insert(name.to_string(), s);
@@ -1402,10 +1409,7 @@ impl Watcher {
             None => tlog!("{tid} exec pid={pid}: no <x>/common/lib in {name}"),
             // A reused session: the exit took /data and the USB mounts (mount_dir keeps what is left).
             Some(lib) if on_top => s.mount_data(&lib),
-            Some(lib) if s.srcs.is_empty() => {
-                tlog!("{tid} empty fakelib, nothing to overlay; not mounting");
-                s.mount_fonts(&lib);
-            }
+            Some(lib) if s.srcs.is_empty() => s.mount_bare(&lib),
             // A failed overlay still gets /data and /app0/kraken: without them ng cannot open the .pkg.
             Some(lib) if top.is_some() => {
                 if !s.mount(top.map_or(0, |i| i + 1), "exec fallback") {
