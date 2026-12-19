@@ -90,6 +90,9 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
   homebrew (`scan::homebrew`) does not pause it, but its own title is never touched and purge still waits.
   The same holds for `/user/app/<TID>`: only a nullfs of our hold dir is ever unmounted there, never forced, never while
   `/mnt/sandbox/pfsmnt/<TID>-*` exists.
+  The one system mount Kraken takes down is ShellCore's nullfs of `/system/common/lib` in an ended sandbox
+  (`launch.rs` `poll_rests`): only after the session with an overlay ended, as the sandbox's last mount in two
+  looks in a row, with no process of the title alive, never forced.
 - `/app0` is writable. Game-written files in a cache survive Rebuild (`.built`); only Purge deletes them.
 - Old-layout caches (`/data/krakenmount/<TID>`) are deleted by hand: no cleanup code for them.
 - Pkg-specific behaviour in ng goes behind `pkg_mode()`; zstd/LZ4 behaviour stays unchanged. Pkg perf

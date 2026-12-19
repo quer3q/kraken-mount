@@ -83,7 +83,8 @@ card with only **Install**, which sends it to the console's installer.
 PS4 games get no ampr-emu-ng, no DLC or PlayGo emulator, no fakelib and no backport. Trophies work only for an
 installed or fake-installed game; a folder or image game runs without them. A patch needs the game installed
 through the console's installer first: a registered folder or image game and a fake install don't take one.
-DLC `.pkg` files install from the Install tab.
+DLC `.pkg` files install from the Install tab. [docs/ps4.md](docs/ps4.md) walks through a base game, its update
+and DLC.
 
 ## Backports
 
