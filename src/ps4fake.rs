@@ -110,6 +110,31 @@ fn from_memo(v: &serde_json::Value, len: u64) -> Option<Info> {
     Some(Info { pkg, app_ver, title })
 }
 
+/// Why the console installer must not get this PS4 package (ps4mount: such a param.sfo powered a console off).
+/// An unreadable package is refused too: the check cannot pass without its param.sfo.
+pub fn install_refusal(path: &str) -> Option<String> {
+    let mut head = vec![0u8; 0x1000];
+    let read = crate::netfs::open(path).and_then(|f| crate::scan::read_exact_at(&f, &mut head, 0));
+    if let Err(e) = read {
+        return Some(format!("the package can't be read: {e}"));
+    }
+    if !head.starts_with(b"\x7FCNT") {
+        return None;
+    }
+    let why = match build::Pkg::parse(&head) {
+        None => "its header has no well-formed content id and sizes".into(),
+        Some(pkg) => match crate::scan::cnt_file(Path::new(path), "param.sfo") {
+            None => "no param.sfo".into(),
+            Some(sfo) => match build::sfo_check(&sfo, &pkg) {
+                Ok(_) => return None,
+                Err(e) if e.starts_with("param.sfo") => e,
+                Err(e) => format!("param.sfo: {e}"),
+            },
+        },
+    };
+    Some(format!("{why}; installing it can power the console off"))
+}
+
 /// Design section 2, checks 2-4; Err: why it stays an install-only package. Memoized by (path, size,
 /// mtime) like `scan::pkg_class`; an OS error is not kept (retried next pass).
 pub fn eligible(pkg: &Path, len: u64) -> Result<Info, String> {

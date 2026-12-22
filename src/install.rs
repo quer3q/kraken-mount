@@ -436,6 +436,11 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
             (src, kind)
         }
     };
+    if kind != "dlc" && crate::scan::ps4(&src.title_id) {
+        if let Some(why) = crate::ps4fake::install_refusal(&src.path.to_string_lossy()) {
+            return Err((400, why));
+        }
+    }
     let Some(state) = STATE.get().cloned() else { return Err((503, "not ready".into())) };
     let id = src.path.to_string_lossy().into_owned();
     let (mut j, cv) = jobs();

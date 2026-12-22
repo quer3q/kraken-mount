@@ -391,11 +391,10 @@ pub fn cnt_file(path: &Path, name: &str) -> Option<Vec<u8>> {
 
 /// `cnt_file` with the size cap as a parameter (`max` bytes).
 pub fn cnt_file_capped(path: &Path, name: &str, max: u32) -> Option<Vec<u8>> {
-    use std::os::unix::fs::FileExt;
-    let f = fs::File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
+    let f = crate::netfs::open(&path.to_string_lossy()).ok()?;
+    let len = f.size();
     let mut head = [0u8; CNT_LEN];
-    f.read_exact_at(&mut head, 0).ok()?;
+    read_exact_at(&f, &mut head, 0).ok()?;
     if &head[..4] != b"\x7FCNT" {
         return None;
     }
@@ -404,14 +403,14 @@ pub fn cnt_file_capped(path: &Path, name: &str, max: u32) -> Option<Vec<u8>> {
         return None;
     }
     let mut entries = vec![0u8; count as usize * 0x20];
-    f.read_exact_at(&mut entries, table).ok()?;
+    read_exact_at(&f, &mut entries, table).ok()?;
     let read = |e: &[u8], max: u32| -> Option<Vec<u8>> {
         let (offset, length) = (be32(e, 0x10)? as u64, be32(e, 0x14)?);
         if length > max || offset.checked_add(length as u64)? > len {
             return None;
         }
         let mut data = vec![0u8; length as usize];
-        f.read_exact_at(&mut data, offset).ok()?;
+        read_exact_at(&f, &mut data, offset).ok()?;
         Some(data)
     };
     // Known files by their fixed ids, as ps4mount reads them (a same-named decoy entry does not count).
