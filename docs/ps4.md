@@ -10,7 +10,9 @@ files an install leaves behind and links them to the `.pkg` where it lies.
 
 ## 1. Merge the update into the base
 
-Use [ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge/releases/latest) (v0.7.0 or newer). Open the
+Use [ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge/releases/latest) v0.7.1 or newer. v0.7.0 keeps
+a malformed `SERVICE_ID_ADDCONT_ADD_n` from the update's `param.sfo`, and Kraken Mount refuses such a package;
+v0.7.1 blanks that field. Open the
 base `.pkg` in Build, add the update on the **Apply update** step and build an **FPKG**. Workbench's
 **Apply patch** does the same. The result is one base `.pkg` at the update's version.
 

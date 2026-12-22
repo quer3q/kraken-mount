@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "kraken-mount"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "kraken-mount-pkg",
  "libc",
@@ -376,8 +376,8 @@ dependencies = [
 
 [[package]]
 name = "ps5-dump-forge-flink"
-version = "0.6.0"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "0.7.1"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -390,29 +390,29 @@ dependencies = [
 
 [[package]]
 name = "ps5-dump-forge-ftp"
-version = "0.6.0"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "0.7.1"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 
 [[package]]
 name = "ps5-dump-forge-nfs"
-version = "0.6.0"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "0.7.1"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "ps5-dump-forge-patch"
-version = "0.6.0"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "0.7.1"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "crc32fast",
 ]
 
 [[package]]
 name = "ps5-dump-forge-pfs"
-version = "0.6.0"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "0.7.1"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "flate2",
  "ps5-dump-forge-patch",
@@ -421,8 +421,8 @@ dependencies = [
 
 [[package]]
 name = "ps5-dump-forge-smb"
-version = "0.6.0"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "0.7.1"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "getrandom",
  "hmac",
@@ -432,8 +432,8 @@ dependencies = [
 
 [[package]]
 name = "ps5upload-fpkg"
-version = "12.6.30"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "13.1.18"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "aes",
  "crc32fast",
@@ -456,8 +456,8 @@ dependencies = [
 
 [[package]]
 name = "ps5upload-pkg"
-version = "12.6.30"
-source = "git+https://github.com/quer3q/ps5-dump-forge?rev=1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806#1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806"
+version = "13.1.18"
+source = "git+https://github.com/quer3q/ps5-dump-forge?rev=c3566bd1a29d013b6e4aade0fe132d04cb3fcc90#c3566bd1a29d013b6e4aade0fe132d04cb3fcc90"
 dependencies = [
  "aes",
  "blake3",

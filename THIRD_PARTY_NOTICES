@@ -25,7 +25,7 @@ below, whose terms require these notices to accompany binary distributions.
   (src/image/probe.rs: the image readers), and ps5-dump-forge-smb, ps5-dump-forge-ftp,
   ps5-dump-forge-nfs and ps5-dump-forge-flink (src/netfs: network storages): GPL-3.0-or-later (Kraken Mount's license, text in
   LICENSE). Corresponding Source:
-  https://github.com/quer3q/ps5-dump-forge/tree/1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806
+  https://github.com/quer3q/ps5-dump-forge/tree/c3566bd1a29d013b6e4aade0fe132d04cb3fcc90
 - PS5-NTFS-BROWSER by abcde6543 (vendor/ntfs-browser: its raw-disk and partition code, the bdev
   and part sources, built into the payload for src/netfs/ntfs.rs): GPL-3.0 (Kraken Mount's
   license, text in LICENSE). Corresponding Source:

@@ -1,6 +1,6 @@
 [package]
 name = "kraken-mount"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
@@ -21,15 +21,15 @@ serde_json = "1"
 # GET /api/qr: the console's address for a phone (as ps5-dump-forge); no image/svg features (web.rs draws the SVG).
 qrcode = { version = "0.15", default-features = false }
 # Game images (src/image/probe.rs): ps5-dump-forge's readers check an image and read its param.json
-# before it is attached. Pinned to the ps5-dump-forge v0.6.0 commit.
-ps5-dump-forge-pfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
-ps5upload-fpkg = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
+# before it is attached. Pinned to the ps5-dump-forge v0.7.1 commit.
+ps5-dump-forge-pfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "c3566bd1a29d013b6e4aade0fe132d04cb3fcc90" }
+ps5upload-fpkg = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "c3566bd1a29d013b6e4aade0fe132d04cb3fcc90" }
 # Network storages (src/netfs): ps5-dump-forge's own SMB2, FTP and NFS clients and its FLINK protocol
 # (pairing with a Dump Forge), same commit as the readers.
-ps5-dump-forge-smb = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
-ps5-dump-forge-ftp = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
-ps5-dump-forge-nfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
-ps5-dump-forge-flink = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
+ps5-dump-forge-smb = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "c3566bd1a29d013b6e4aade0fe132d04cb3fcc90" }
+ps5-dump-forge-ftp = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "c3566bd1a29d013b6e4aade0fe132d04cb3fcc90" }
+ps5-dump-forge-nfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "c3566bd1a29d013b6e4aade0fe132d04cb3fcc90" }
+ps5-dump-forge-flink = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "c3566bd1a29d013b6e4aade0fe132d04cb3fcc90" }
 
 # Kraken decoding is hot during cache builds.
 [profile.release.package.kraken-mount-pkg]

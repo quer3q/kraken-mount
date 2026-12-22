@@ -48,9 +48,13 @@ fn sfo_items(d: &[u8]) -> Option<Vec<(&[u8], Option<&[u8]>)>> {
         return None;
     }
     let (keys, values, count) = (le32(8)?, le32(12)?, le32(16)?);
+    // Every entry is checked: a count the file cannot hold is damage, not a cap.
+    if count > (d.len() - 20) / 16 {
+        return None;
+    }
     let cstr = |b: &'_ [u8]| b.iter().position(|&c| c == 0).unwrap_or(b.len());
     let mut out = Vec::new();
-    for e in (0..count.min(128)).map(|i| 20 + i * 16) {
+    for e in (0..count).map(|i| 20 + i * 16) {
         let (fmt, len) = (u16::from_le_bytes(d.get(e + 2..e + 4)?.try_into().unwrap()), le32(e + 4)?);
         let key = d.get(keys.checked_add(u16::from_le_bytes([d[e], d[e + 1]]) as usize)?..).filter(|k| !k.is_empty())?;
         let value = d.get(values.checked_add(le32(e + 12)?)?..)?.get(..if fmt == 0x404 { 4 } else { len })?;

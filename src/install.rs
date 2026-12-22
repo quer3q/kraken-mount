@@ -363,6 +363,8 @@ fn hint(code: u32) -> Option<&'static str> {
         0x80A3_000C => "close the game before installing",
         0x80A3_0002 => "not enough free space",
         0x80A3_0008 | 0x80A3_0009 => "the package is broken or the wrong type",
+        // CE-107872-5: Sony counts less free space than statvfs shows.
+        0x80B2_1104 => "not enough free space on the install drive: the PS5 asks for the package's size, a fifth of it again and 2 GB more, and counts less free space than the file system shows",
         _ => return None,
     })
 }
@@ -436,7 +438,8 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
             (src, kind)
         }
     };
-    if kind != "dlc" && crate::scan::ps4(&src.title_id) {
+    // By the header, not the title id: a PS4 package need not be CUSA (PCAS, PLAS); a PS5 one is no CNT.
+    if kind != "dlc" {
         if let Some(why) = crate::ps4fake::install_refusal(&src.path.to_string_lossy()) {
             return Err((400, why));
         }
@@ -860,6 +863,12 @@ fn run(state: &State, e: &Entry) -> String {
         Ok(s) => s,
         Err(err) => return format!("{}: {err}", path.display()),
     };
+    // Again here: the file may have been replaced while it waited in the queue.
+    if e.job.kind != "dlc" {
+        if let Some(why) = crate::ps4fake::install_refusal(&path.to_string_lossy()) {
+            return why;
+        }
+    }
     let total = st.2;
     let need = total + total / 10;
     match crate::storage::space("/user").map(|s| s.0) {
