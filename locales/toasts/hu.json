@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount elindult",
+  "stopped": "Kraken Mount leállt",
+  "port_busy": "Kraken Mount: a(z) {port} port foglalt (egy régebbi példány fut játékkal, vagy másik alkalmazás?); nem indult el",
+  "low_space": "Kraken Mount: a /data tárhelyén csak {gb} GB szabad",
+  "cannot_create": "Kraken Mount: nem hozható létre: {dir}: {err}",
+  "registered": "{name} regisztrálva",
+  "registered_many": "{n} játék regisztrálva",
+  "ampr_updated": "ampr-emu-ng {version} telepítve",
+  "moved": "{name} áthelyezve ide: {path}",
+  "failed": "{name}: sikertelen, lásd a naplót",
+  "failed_many": "{n} játék sikertelen, lásd a naplót",
+  "deleted": "{name} törölve",
+  "kstuff_missing": "Kraken Mount: {tid} nem indult el: a kstuff nem fut",
+  "smp_running": "Kraken Mount: a ShadowMount+ fut; várakozás a leállására"
+}

@@ -65,7 +65,7 @@ pub fn queue_sizes(state: &State) {
 
 /// The soft pass: a background thread walks the queue in batches of `SOFT_BATCH` parallel walks until it is empty.
 /// `state.work` is held per batch only, so UI actions and the next pass wait one batch at most. Waits while a game
-/// runs, ends on a stop; a running homebrew's title stays queued for a later drain.
+/// runs or a self-update is on its way, ends on a stop; a running homebrew's title stays queued for a later drain.
 /// ponytail: a batch is not interrupted, so a game launched during it shares the disk until the batch ends.
 pub fn drain(state: &std::sync::Arc<State>) {
     queue_sizes(state);
@@ -80,13 +80,14 @@ pub fn drain(state: &std::sync::Arc<State>) {
                 DRAINING.store(false, Ordering::SeqCst);
                 break;
             }
-            if state.game_running() || state.scan_off.load(Ordering::SeqCst) {
+            // A self-update: the new copy's quit is refused while a batch holds `work`.
+            if state.game_running() || state.scan_off.load(Ordering::SeqCst) || crate::update::holding() {
                 *state.check.lock().unwrap() = None;
                 std::thread::sleep(Duration::from_secs(2));
                 continue;
             }
             let _work = state.work.lock().unwrap();
-            if state.game_running() || state.scan_off.load(Ordering::SeqCst) || shutdown::stopping() {
+            if state.game_running() || state.scan_off.load(Ordering::SeqCst) || crate::update::holding() || shutdown::stopping() {
                 continue;
             }
             let games: Vec<Source> = state.games.lock().unwrap().iter().filter(|g| g.status != "duplicate").map(|g| g.src.clone()).collect();

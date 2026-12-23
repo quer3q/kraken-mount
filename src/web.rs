@@ -15,7 +15,8 @@ use std::time::Duration;
 pub const PORT: u16 = 8097;
 const MAX_REQUEST: usize = 16 << 10;
 const LOG_LINES: usize = 100;
-/// The page: gzipped with `__VERSION__` filled in by ps5/build.sh (ui-gz), else the source (host check).
+/// The page: version and texts filled in by locales/build.py, gzipped (ps5/build.sh, ui-gz). Else the bare
+/// source, for the host check only: it has no texts and does not run.
 /// ponytail: no inflate fallback for a client without Accept-Encoding: gzip; every browser sends it.
 #[cfg(feature = "ui-gz")]
 const UI: &[u8] = include_bytes!(env!("KRAKEN_UI_GZ"));
@@ -31,7 +32,7 @@ fn ui() -> Vec<u8> {
     #[cfg(feature = "ui-gz")]
     return UI.to_vec();
     #[cfg(not(feature = "ui-gz"))]
-    UI.replace("__VERSION__", env!("CARGO_PKG_VERSION")).into_bytes()
+    UI.as_bytes().to_vec()
 }
 
 #[derive(Clone)]
@@ -808,7 +809,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
             }
             std::thread::spawn(move || {
                 if toast {
-                    sys::notify(crate::i18n::stopped(crate::i18n::lang()));
+                    sys::notify(&crate::i18n::stopped(crate::i18n::lang()));
                 }
                 // A newer copy's fan thread takes over after this.
                 crate::fan::restore_on_stop(&settings);
@@ -981,7 +982,7 @@ fn self_update(state: &State, body: &[u8]) -> Reply {
         return reply(400, "text/plain", "expected {\"version\":\"<tag>\"}");
     };
     // The new copy's quit waits for the pass and take_port gives up after 5 s: install holds off new
-    // passes (update::holding) and checks that none runs.
+    // passes (update::holding) and waits up to a minute for the running one.
     if crate::install::active() {
         return reply(409, "text/plain", "an install is running");
     }

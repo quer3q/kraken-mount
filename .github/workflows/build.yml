@@ -47,9 +47,11 @@ jobs:
           KRAKEN_UI_GZ: /dev/null
       - name: cargo test (pkg crate, host)
         run: cargo test -p kraken-mount-pkg --locked
+      - name: locales/build.py (translations)
+        run: python3 locales/build.py page "$RUNNER_TEMP/ui.html"
       - name: node --check (src/ui.html scripts)
         run: |
-          sed -n '/^<script>$/,/^<\/script>$/p' src/ui.html | grep -v '^</\{0,1\}script>$' > "$RUNNER_TEMP/ui.js"
+          sed -n '/^<script>$/,/^<\/script>$/p' "$RUNNER_TEMP/ui.html" | grep -v '^</\{0,1\}script>$' > "$RUNNER_TEMP/ui.js"
           test -s "$RUNNER_TEMP/ui.js"
           node --check "$RUNNER_TEMP/ui.js"
 

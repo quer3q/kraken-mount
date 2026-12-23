@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount byl spuštěn",
+  "stopped": "Kraken Mount byl zastaven",
+  "port_busy": "Kraken Mount: port {port} je obsazený (starší kopie se spuštěnou hrou, nebo jiná aplikace?); nespuštěno",
+  "low_space": "Kraken Mount: na /data zbývá jen {gb} GB volného místa",
+  "cannot_create": "Kraken Mount: nelze vytvořit {dir}: {err}",
+  "registered": "{name}: zaregistrováno",
+  "registered_many": "Zaregistrováno her: {n}",
+  "ampr_updated": "ampr-emu-ng {version} nainstalován",
+  "moved": "{name}: přesunuto do {path}",
+  "failed": "{name}: selhalo, viz protokol",
+  "failed_many": "Selhalo her: {n}, viz protokol",
+  "deleted": "{name}: smazáno",
+  "kstuff_missing": "Kraken Mount: {tid} se nespustila: kstuff neběží",
+  "smp_running": "Kraken Mount: ShadowMount+ běží; čeká se na jeho zastavení"
+}

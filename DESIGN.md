@@ -543,7 +543,7 @@ cache (a purge cut short keeps its request and finishes in a later pass), and ev
 gated on `paused` (self-update, `/api/quit`, the install queue, web delete/hide/uninstall/eject, `/api/state` `paused`)
 still waits. ponytail: the UI banner says paused while such a pass runs.
 Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/data/krakenmount/notify-icon.png`),
-the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`src/i18n.rs`) follow the console language
+the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`locales/toasts/<language>.json`, read by `src/i18n.rs`) follow the console language
 (`sceSystemServiceParamGetInt` lang, read per toast; SMP's 31 console languages in 27 texts: en ru zh zh-Hant de es fr ja pt it ko ar nl fi sv da no pl tr cs hu el ro th vi id uk; en-GB/es-419/fr-CA/pt-PT use en/es/fr/pt), English when it
 cannot be read; "Kraken Mount", title names and paths stay as they are. A failed game is retried
 when its inputs change (`inputs_key`: stamp, input mtimes, its `playgo_off`, `overlay_off` and `ampr_off` membership, its `ng_installed`), after `RETRY_FAILED` (10 min, so a busy app.db or a USB hiccup heals; inside it the same inputs are skipped) or when a rebuild is forced. A failure while `shutdown::stopping()` (Stop, rest mode) leaves no failed entry, and a moved game's relink refused then is not rebuilt: the pass after wake retries. The failed toast (and a batch's `<n> games failed`) comes only on the first failure of an inputs_key (or of a forced rebuild); a timer retry failing again only logs. A title that left the library loses its failed entry. Duplicate title ids
@@ -1361,14 +1361,14 @@ If a newer copy took the port meanwhile (it answers on 127.0.0.1:8097, or the bi
 second). An install running or queued does not keep it: its `/pkg` URL is on port 8097, which the other copy now
 answers, and two copies would scan at once. The install fails and its marker means not installed. `/api/quit` and
 `/api/self_update` still refuse during an install (`install::active()`).
-- `GET /` ui.html (`__VERSION__` filled in; a `ps5/build.sh` build embeds it gzipped, feature `ui-gz`, and sends `Content-Encoding: gzip` to every client, no inflate fallback); `GET /app-icon.png` the app icon (`bundle/icon0.png`, read per request; 404 when missing);
+- `GET /` ui.html (the version and the texts of `locales/ui` filled in by `locales/build.py`; a `ps5/build.sh` build embeds it gzipped, feature `ui-gz`, and sends `Content-Encoding: gzip` to every client, no inflate fallback); `GET /app-icon.png` the app icon (`bundle/icon0.png`, read per request; 404 when missing);
   `GET /kraken.appcache` the AppCache manifest (version + page hash; the page reloads itself on `updateready`, so a
   new build shows at once instead of on the next open). These three are `no-cache`, game art (`/icon/`, `/pic/`,
   asked for with `?v=<cache_built>`) is `max-age=2592000`, so the browser shows kept covers before the payload answers,
   the rest `no-store`.
 - `GET /api/state`:
   `{version, update:{version:"<tag>", size}|null (the installable newer release found at start, see Self-update), busy, scan:{phase:"start"|"scan"|"check"|"idle", done, total} (what runs in the background, for the UI's status line: `start` = `fast_start` is mounting, games checked / the snapshot's ready games; `scan` = a pass runs (`busy`), titles processed / the pass's games, 0/0 during discovery; `check` = the soft drain walks and no pass runs, titles walked / walked + still queued, not shown while it waits for a game; `idle` = none, 0/0), scan_off, paused, waiting:"shadowmount"|null, running:[TID], install:{running, percent: 0..100|null, count: queue + installable + kept (the rail item)},
-  games:[{title_id, title_name, version, path, kind:"pkg"|"folder"|"installed"|"ps4pkg" (a fake-installed PS4 base .pkg: `ps4: true`, PKG badge, Play and Install work, `ng_off` null, `overlay_off` true), packing:"plain"|"zstd"|"lz4"|null (installed: null),
+  games:[{title_id, title_name, version, path, kind:"pkg"|"folder"|"installed"|"ps4pkg" (a fake-installed PS4 base .pkg: `ps4: true`, FPKG badge, Play and Install work, `ng_off` null, `overlay_off` true), packing:"plain"|"zstd"|"lz4"|null (installed: null),
   drive, size, status:"pending"|"checking"|"building"|"ready"|"error"|"duplicate"|"package" (a PS4 base .pkg card, `install_only: true`), error, cache_size, cache_built, backport,
   playgo: bool|null (the memoized "eboot imports PlayGo", null when unknown or `add_emulators` is off), playgo_off: bool (false while `add_emulators` is off),
   crash: {at, process, status}|null (the last crash, from crashes.json, see Crash report; parsed again only when its inode, size or mtime changes),
@@ -1406,7 +1406,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   changed, 204; 404 for an invalid or absent library title, 400 for any other body, 409 for any other title
   (pkg, zstd or LZ4 folder) and for `off` on an install whose `app.pkg` carries its own ampr emulator (`ng_forced`).
 - `POST /api/self_update`, body `{"version":"<tag>"}` -> `update::install`: 200 `{}` once the ELF is downloaded
-  and sent to elfldr; 400 for a missing version or one that is not the newer release found at start; 409 while an install runs or is queued, while a Files job runs, while a scan pass holds `State::work` (checked once the hold below is set), while
+  and sent to elfldr; 400 for a missing version or one that is not the newer release found at start; 409 while an install runs or is queued, while a Files job runs, while a scan pass still holds `State::work` after a minute (waited for once the hold below is set: the update shows up during the first scan; the soft pass holds off as well), while
   a game runs (checked before the download, and with an install or a Files job again before the send: the new copy's `take_port` would be refused) or another update runs or was sent less than 90 s ago; 503 when elfldr does not
   answer on 127.0.0.1:9021 (1 s connect probe before the download, closed at once); 502 + text when the asset
   is over 32 MiB, the download fails (one try), its length is not the asset size or it is not ELF/SELF
@@ -1623,7 +1623,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   hand or by a payload manager during a build longer than `take_port`'s 5 s therefore exits with the port-busy toast.
 
 ## Self copy and start on open (as Dump Forge)
-`ps5/build.sh` first writes `target/ps5/ui.html.gz` (the page with the version filled in, `gzip -9n`; both stages
+`ps5/build.sh` first writes `target/ps5/ui.html.gz` (the page from `locales/build.py page`, `gzip -9n`; both stages
 embed it, feature `ui-gz`, env `KRAKEN_UI_GZ`), then builds twice: stage 1, then stage 2 (`--features self-copy`,
 env `KRAKEN_SELF_ELF`) embedding stage 1 and the assets (ampr-emu-ng, dlc_emu, pgo_stub with their `VERSION`s,
 `icon0.png`). Stage 1 embeds no asset: `main::bundled(name)` reads `/data/krakenmount/bundle/<name>` there (the
@@ -1649,7 +1649,14 @@ each release carries `payloads.json` (a custom repository, `https://github.com/q
 ## Build and check
 `cargo check --workspace --locked --target x86_64-unknown-freebsd` (fast, host; CI runs it with `RUSTFLAGS=-Dwarnings`). The main
 crate builds only for the PS5 target, so it has no tests; the pkg crate's crypto tests run on the host:
-`cargo test -p kraken-mount-pkg --locked`. CI (`check` job) also runs `node --check` on the scripts of `src/ui.html` (both `<script>` blocks extracted into one file).
+`cargo test -p kraken-mount-pkg --locked`. CI (`check` job) also runs `node --check` on the scripts of the built page (both `<script>` blocks extracted into one file).
+Texts live outside the code, one JSON file per language: `locales/ui/` (the web page) and `locales/toasts/` (`include_str!` in `src/i18n.rs`),
+`en.json` being the source of the keys. `locales/build.py` fails on a bad file, an unknown or repeated key, an empty text, `{name}` placeholders
+that differ from English, or `LANGS` / `UI_LANGS` / `locales/ui` naming different languages; a missing text is only listed and shows in English.
+`build.py review <language>` prints each text under the English one. `src/ui.html` holds the `__MESSAGES__` and `__VERSION__` marks, so it runs only
+once built (`python3 locales/build.py page <file>`). `locales/README.md` is the translators' guide.
+The image takes the PS5 SDK's last release for its prebuilt libc++ and libunwind and installs a pinned commit of the SDK's master over it
+(`SDK_COMMIT` in `ps5/Dockerfile`), whose crt knows the kernel offsets of newer firmware.
 Full payload: `ps5/build.sh` (Docker); it checks `vendor/ntfs-browser/SHA256SUMS` and `vendor/ntfs-3g/SHA256SUMS`, compiles the vendored disk code
 (`-O2`, third-party: no `-Werror`) into `target/ps5/shim/ntfsb_*.o` and `ps5/ntfs3g.c` (`-Werror`) against NTFS-3G
 built in the image under `/opt/ntfs-3g`; `ps5/linker.sh` links them.

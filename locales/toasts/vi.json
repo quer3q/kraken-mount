@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount đã khởi động",
+  "stopped": "Kraken Mount đã dừng",
+  "port_busy": "Kraken Mount: cổng {port} đang bận (một bản cũ đang chạy game, hoặc ứng dụng khác?); chưa khởi động",
+  "low_space": "Kraken Mount: /data chỉ còn trống {gb} GB",
+  "cannot_create": "Kraken Mount: không thể tạo {dir}: {err}",
+  "registered": "Đã đăng ký {name}",
+  "registered_many": "Đã đăng ký {n} game",
+  "ampr_updated": "Đã cài đặt ampr-emu-ng {version}",
+  "moved": "Đã chuyển {name} đến {path}",
+  "failed": "{name}: thất bại, xem nhật ký",
+  "failed_many": "{n} game thất bại, xem nhật ký",
+  "deleted": "Đã xóa {name}",
+  "kstuff_missing": "Kraken Mount: {tid} không khởi động: kstuff không chạy",
+  "smp_running": "Kraken Mount: ShadowMount+ đang chạy; đang chờ nó dừng"
+}

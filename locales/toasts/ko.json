@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount가 실행되었습니다",
+  "stopped": "Kraken Mount가 중지되었습니다",
+  "port_busy": "Kraken Mount: 포트 {port}이(가) 사용 중입니다(게임이 실행 중인 이전 사본 또는 다른 앱?). 시작하지 않았습니다",
+  "low_space": "Kraken Mount: /data의 여유 공간이 {gb}GB밖에 없습니다",
+  "cannot_create": "Kraken Mount: {dir}을(를) 만들 수 없습니다: {err}",
+  "registered": "{name} 등록됨",
+  "registered_many": "게임 {n}개 등록됨",
+  "ampr_updated": "ampr-emu-ng {version} 설치됨",
+  "moved": "{name}이(가) {path}(으)로 이동됨",
+  "failed": "{name}: 실패했습니다. 로그를 확인하세요",
+  "failed_many": "게임 {n}개 실패. 로그를 확인하세요",
+  "deleted": "{name} 삭제됨",
+  "kstuff_missing": "Kraken Mount: {tid}이(가) 시작되지 않았습니다: kstuff가 실행 중이 아닙니다",
+  "smp_running": "Kraken Mount: ShadowMount+가 실행 중입니다. 종료될 때까지 기다리는 중입니다"
+}

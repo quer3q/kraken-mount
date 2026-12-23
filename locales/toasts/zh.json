@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount 已启动",
+  "stopped": "Kraken Mount 已停止",
+  "port_busy": "Kraken Mount：端口 {port} 已被占用（正在运行游戏的旧版本，或其他应用？）；未启动",
+  "low_space": "Kraken Mount：/data 仅剩 {gb} GB 可用空间",
+  "cannot_create": "Kraken Mount：无法创建 {dir}：{err}",
+  "registered": "{name} 已注册",
+  "registered_many": "已注册 {n} 款游戏",
+  "ampr_updated": "ampr-emu-ng {version} 已安装",
+  "moved": "{name} 已移动到 {path}",
+  "failed": "{name}：失败，请查看日志",
+  "failed_many": "{n} 款游戏失败，请查看日志",
+  "deleted": "{name} 已删除",
+  "kstuff_missing": "Kraken Mount：{tid} 未能启动：kstuff 未运行",
+  "smp_running": "Kraken Mount：ShadowMount+ 正在运行，正在等待其停止"
+}

@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount est lancé",
+  "stopped": "Kraken Mount est arrêté",
+  "port_busy": "Kraken Mount : le port {port} est occupé (une ancienne copie avec un jeu en cours, ou une autre application ?) ; non lancé",
+  "low_space": "Kraken Mount : /data n’a plus que {gb} Go libres",
+  "cannot_create": "Kraken Mount : impossible de créer {dir} : {err}",
+  "registered": "{name} enregistré",
+  "registered_many": "{n} jeux enregistrés",
+  "ampr_updated": "ampr-emu-ng {version} installé",
+  "moved": "{name} déplacé vers {path}",
+  "failed": "{name} : échec, voir le journal",
+  "failed_many": "{n} jeux en échec, voir le journal",
+  "deleted": "{name} supprimé",
+  "kstuff_missing": "Kraken Mount : {tid} n'a pas démarré : kstuff n'est pas lancé",
+  "smp_running": "Kraken Mount : ShadowMount+ est en cours d'exécution ; en attente de son arrêt"
+}

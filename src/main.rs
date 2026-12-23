@@ -1029,7 +1029,7 @@ fn wait_ready(state: &State) {
             }
             Some(w) if !waiting => {
                 log!("waiting before start-up: {w}");
-                toast(&s, i18n::smp_running(i18n::lang()));
+                toast(&s, &i18n::smp_running(i18n::lang()));
                 waiting = true;
             }
             Some(_) => {}
@@ -1189,7 +1189,7 @@ fn main() {
         toast(&s, &i18n::port_busy(i18n::lang(), web::PORT));
         return;
     };
-    toast(&s, i18n::started(i18n::lang()));
+    toast(&s, &i18n::started(i18n::lang()));
     install_bundled_ampr();
     prepare_ampr();
     update::spawn_check();

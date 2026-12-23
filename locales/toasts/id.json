@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount telah dimulai",
+  "stopped": "Kraken Mount telah dihentikan",
+  "port_busy": "Kraken Mount: port {port} sedang digunakan (salinan lama dengan game yang berjalan, atau aplikasi lain?); tidak dimulai",
+  "low_space": "Kraken Mount: /data hanya memiliki {gb} GB tersisa",
+  "cannot_create": "Kraken Mount: tidak dapat membuat {dir}: {err}",
+  "registered": "{name} terdaftar",
+  "registered_many": "{n} game terdaftar",
+  "ampr_updated": "ampr-emu-ng {version} terpasang",
+  "moved": "{name} dipindahkan ke {path}",
+  "failed": "{name}: gagal, lihat log",
+  "failed_many": "{n} game gagal, lihat log",
+  "deleted": "{name} dihapus",
+  "kstuff_missing": "Kraken Mount: {tid} tidak dimulai: kstuff tidak berjalan",
+  "smp_running": "Kraken Mount: ShadowMount+ sedang berjalan; menunggu hingga berhenti"
+}

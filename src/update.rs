@@ -77,8 +77,13 @@ pub fn install(version: &str, paused: &dyn Fn() -> bool, pass_idle: &dyn Fn() ->
         UPDATING.store(false, Ordering::SeqCst);
         return Err((409, "an update is already running".into()));
     }
-    // UPDATING is set, so holding() keeps new passes off from here; then no pass may be running.
-    let r = if pass_idle() {
+    // UPDATING is set, so holding() keeps new passes off from here; the one that runs (the update shows up
+    // during the first scan) gets a minute to end.
+    let idle = (0..60).any(|_| pass_idle() || {
+        std::thread::sleep(Duration::from_secs(1));
+        false
+    });
+    let r = if idle {
         download_and_send(&rel, paused)
     } else {
         Err((409, "a scan or build is in progress; try again in a moment".into()))

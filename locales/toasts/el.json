@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount ξεκίνησε",
+  "stopped": "Kraken Mount σταμάτησε",
+  "port_busy": "Kraken Mount: η θύρα {port} είναι κατειλημμένη (παλαιότερο αντίγραφο με παιχνίδι σε εκτέλεση ή άλλη εφαρμογή;); δεν ξεκίνησε",
+  "low_space": "Kraken Mount: το /data έχει μόνο {gb} GB ελεύθερα",
+  "cannot_create": "Kraken Mount: δεν είναι δυνατή η δημιουργία του {dir}: {err}",
+  "registered": "Καταχωρίστηκε: {name}",
+  "registered_many": "Καταχωρίστηκαν παιχνίδια: {n}",
+  "ampr_updated": "Εγκαταστάθηκε το ampr-emu-ng {version}",
+  "moved": "{name}: μεταφέρθηκε στο {path}",
+  "failed": "{name}: αποτυχία, δείτε το αρχείο καταγραφής",
+  "failed_many": "Αποτυχία σε παιχνίδια: {n}, δείτε το αρχείο καταγραφής",
+  "deleted": "Διαγράφηκε: {name}",
+  "kstuff_missing": "Kraken Mount: το {tid} δεν ξεκίνησε: το kstuff δεν εκτελείται",
+  "smp_running": "Kraken Mount: το ShadowMount+ εκτελείται· αναμονή για τον τερματισμό του"
+}

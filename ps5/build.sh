@@ -58,10 +58,10 @@ build() {
     --target ps5/x86_64-ps5-freebsd.json -Z json-target-spec \
     -Z build-std=std,panic_abort -Z build-std-features=panic-unwind "$@"
 }
-# The page both stages embed (feature ui-gz): version filled in, gzipped; -n keeps the build reproducible.
-version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)
-[[ -n "$version" ]]
-sed "s/__VERSION__/$version/g" src/ui.html | gzip -9n > "$out/ui.html.gz"
+# The page both stages embed (feature ui-gz): version and texts (locales/) filled in, gzipped; -n keeps
+# the build reproducible.
+python3 locales/build.py page "$out/ui.html"
+gzip -9nc "$out/ui.html" > "$out/ui.html.gz"
 export KRAKEN_UI_GZ="/work/$out/ui.html.gz"
 # Stage 1 is the copy the tile starts (/data/krakenmount/kraken-mount.elf) and the one that keeps
 # running; stage 2, the ELF you push, embeds it and the assets (vendor/, icon0.png), saves them and

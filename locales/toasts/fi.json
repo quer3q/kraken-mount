@@ -1,0 +1,16 @@
+{
+  "started": "Kraken Mount käynnistyi",
+  "stopped": "Kraken Mount pysäytettiin",
+  "port_busy": "Kraken Mount: portti {port} on varattu (vanhempi kopio, jossa peli on käynnissä, tai toinen sovellus?); ei käynnistetty",
+  "low_space": "Kraken Mount: /data-tilaa on vapaana vain {gb} Gt",
+  "cannot_create": "Kraken Mount: kansiota {dir} ei voi luoda: {err}",
+  "registered": "{name} rekisteröity",
+  "registered_many": "{n} peliä rekisteröity",
+  "ampr_updated": "ampr-emu-ng {version} asennettu",
+  "moved": "{name} siirretty kohteeseen {path}",
+  "failed": "{name}: epäonnistui, katso loki",
+  "failed_many": "{n} peliä epäonnistui, katso loki",
+  "deleted": "{name} poistettu",
+  "kstuff_missing": "Kraken Mount: {tid} ei käynnistynyt: kstuff ei ole käynnissä",
+  "smp_running": "Kraken Mount: ShadowMount+ on käynnissä; odotetaan sen pysähtymistä"
+}
