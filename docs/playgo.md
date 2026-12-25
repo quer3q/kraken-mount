@@ -14,7 +14,8 @@ When Kraken Mount builds or refreshes a game's cache, it adds `libScePlayGo.sprx
 - the game's `eboot.bin` imports `libScePlayGo` (with a backport that has its own `eboot.bin`, that
   one is checked; a game just installed on the console, whose files the system has not mounted yet,
   is checked through the `eboot.bin` inside its `app.pkg`);
-- the game's `fakelib/` (or the backport's) has no `libScePlayGo.sprx` yet.
+- neither the game's `fakelib/` nor the backport's has a `libScePlayGo.sprx` yet (where a `fakelib2/`
+  is used, only that folder counts: the backport's first, then the game's when the backport has no lib folder).
 
 It replaces a `libScePlayGo.sprx` the game or backport ships only when that file is a known older
 pgo_stub release (0.4 or 0.5), upgraded to the bundled one (log line `fakelib: upgraded`); any other
@@ -63,7 +64,8 @@ The upstream README lists every language name and the fallback for each invalid 
 ## Use another build
 
 Put your own `libScePlayGo.sprx` into the game's `fakelib/` (an installed game: the backport's `fakelib/`,
-since the install cannot be edited). Kraken Mount sees that the game ships one and leaves it alone, unless it is
+since the install cannot be edited). A backport's `fakelib/` file wins over the game's file of the same name, and
+with a backport `fakelib2/` the game's `fakelib/` is not used. Kraken Mount sees that the game ships one and leaves it alone, unless it is
 a known older pgo_stub release (see above).
 
 ## Turn it off for one game

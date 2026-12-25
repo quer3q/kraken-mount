@@ -261,7 +261,7 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
 `/data/krakenmount/caches/<TID>/`, stamp file `.done` written last.
 - Folder: `fakelib/` only. `/app0` is the game folder itself.
 - PS4 title (`scan::ps4`): `fakelib/` stays empty (`overlay_off`; no emulators, no `repair_modules`, no ampr files). Stamp `.done` as for a folder, so the title is in `titles` and the launch watcher marks it running.
-- Installed: `fakelib/` only, composed as for a folder (backport `fakelib2/`/`fakelib/`, then the emulators with
+- Installed: `fakelib/` only, composed as for a folder (backport `fakelib2/`/`fakelib/`, never the install's own libs, then the emulators with
   `add_emulators`/`playgo_off`, then the ampr files when `ampr_installed` for the title); `overlay_off` works per title. Stamp
   `"kind": "installed"`, `source` = `/user/app/<TID>` or `/mnt/extN/user/app/<TID>`, `size` = the source's size.
   Inputs: the install's `app.pkg` (an ext copy without one: its dir) plus the backport lib dir. `app0` =
@@ -276,8 +276,8 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   from the last recorded value: with a backport, `emus` also records `app0_dlc_ini` (the system mount's
   `dlc_emu.ini` alone), which falls back while the backport's stays live; without one, `emus.dlc_ini` falls back.
   This is the same fallback as the freshness state; both only while `emus.backport` (an
-  installed title's backport path, absent without one) is unchanged, so a removed or swapped backport's results go. `fix_access` touches only the cache dir,
-  never the install. A
+  installed title's backport path, absent without one) is unchanged, so a removed or swapped backport's results go. `fix_access` touches only the cache dir and
+  the backport, never the install. A
   former pkg/folder cache of the title goes Stale (kind changed) and the rebuild removes its `.built` files (the
   installed copy is `/app0` now). The stamp's `backport` is also read at launch (`cache::stamp_backport`): its
   loose files are redirected into `/app0` by NSFS (see Launch), not copied; only its lib dir is a cache input.
@@ -309,11 +309,14 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   memo and the unmounted `emus` fallback, then rewrites it. Only Purge or an older cache without `.built` removes it.
   Only Purge deletes the game's files. Files read whole are capped (param.json 1 MiB, pkg or source images
   32 MiB): a corrupt size is an error, never an allocation that aborts the payload.
-- `fakelib/` composition: base = backport `fakelib/` (all files) if present, else the game's
-  `fakelib/` (all files but `libSceSaveData.native.sprx`, which breaks saves; the old `game_fakelib`
-  setting is gone and ignored in `config.toml`); `libkernel.sprx` always dropped. A backport's lib dir
-  keeps `libSceSaveData.native.sprx` (a backport is deliberate). `fakelib2/` (SMP) wins
-  over `fakelib/` and is used as-is (it keeps `libSceSaveData.native.sprx` too); it is never indexed or copied as game files. All files 0777.
+- `fakelib/` composition (base): a backport `fakelib2/` alone; else the backport `fakelib/` over the game's own
+  `fakelib/` (folder: from the folder; pkg: from inside the pkg; never the game's `fakelib2/`; installed: the backport
+  only), a backport file replacing a game file of the same name in any letter case; without a backport lib dir, the
+  game's `fakelib2/`, else its `fakelib/` (installed: nothing). The game's `fakelib/` gives all files but
+  `libSceSaveData.native.sprx`, which breaks saves (the old `game_fakelib` setting is gone and ignored in
+  `config.toml`); `libkernel.sprx` always dropped. A backport's lib dir keeps `libSceSaveData.native.sprx` (a backport
+  is deliberate). `fakelib2/` (SMP) is used as-is (the game's keeps `libSceSaveData.native.sprx` too); neither lib dir
+  is indexed or copied as game files. All files 0777.
   Then, with `add_emulators`, each bundled emulator the game needs is added when `fakelib/` has no file of
   that name (case-insensitive). A file of that name that is a known older release (dlc_emu 0.1a or 0.2, pgo_stub 0.4
   or 0.5, matched by size and crc32, both builds of each) is replaced by the bundled one, whether or not the game
@@ -341,19 +344,21 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   import search: `eboot.bin` is read again only when its (size, mtime) differs (a read error is not memoized), and
   `check` never compares it. An older `.ampr` without `emus` differs, so every cache refreshes `fakelib/` once; that
   one-time refresh also drops a `libSceSaveData.native.sprx` an older build copied (no separate check for such files).
-  `"overlay_off": true` is in `.ampr` only for a title in `overlay_off` (an older `.ampr` stays fresh).
-  When "ampr", "emus" or "overlay_off" differ (the ampr dir, `inject_ampr`, the emulator inputs or `overlay_off` changed) or `.done` still has a
+  `"overlay_off": true` is in `.ampr` only for a title in `overlay_off`, and `"base": true` only when the game's
+  `fakelib/` is merged under the backport's (`merges_game_lib`: a folder with a `fakelib/`, or any pkg, which is not
+  opened for this); every other title's older `.ampr` stays fresh.
+  When "ampr", "emus", "overlay_off" or "base" differ (the ampr dir, `inject_ampr`, the emulator inputs, `overlay_off` or the merge changed) or `.done` still has a
   `game_fakelib` other than `full` (a cache built before the setting was removed), `check` says `Fakelib` and only `fakelib/` is
   recomposed (`refresh_fakelib`, which then rewrites `.done` with its own mtime), no extraction or re-registration. `fakelib/` is not in the AMPR index.
 - A folder game's cache is only `fakelib/`, `.ampr`, `.built`, `.done`: nothing of the game is copied.
 - Fresh when `.done` exists, its JSON stamp equals the expected one
   (`{"v":3,"kind","source","size","backport","fakelib"}`; extra keys of an older stamp are ignored), and every input's
   mtime is older than `.done`'s mtime. Inputs: FPKG = the .pkg, backport dir (recursive);
-  folder = `eboot.bin`, `sce_sys/param.json`, its lib dir and files (not the folder itself: the game
-  writes there). Otherwise rebuilt. A pkg's `.done` also carries `pkg_id` (FNV-1a 64 of the size,
+  folder = `eboot.bin`, `sce_sys/param.json`, its lib dir and files, plus the game's `fakelib/` when it is
+  merged under a backport's (not the folder itself: the game writes there). Otherwise rebuilt. A pkg's `.done` also carries `pkg_id` (FNV-1a 64 of the size,
   the first 64 KiB, the 4 KiB CNT header and the last 64 KiB), a folder's `folder_id` (FNV-1a 64 of
   each input file's path relative to the folder and size, plus the bytes of every input but
-  `eboot.bin`: `param.json` and the lib dir's files); neither is
+  `eboot.bin`: `param.json` and the lib dirs' files); neither is
   compared by the freshness check.
 - `"v"` is the cache layout. Another value is Stale (`cache layout v<old> -> v3`), checked before Moved,
   so every older cache rebuilds once, moved or not. v2: the container-only `sce_sys` files and the
@@ -373,7 +378,9 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   that are neither file nor dir: the cache dir recursively (dirs 0777, `/app0` is writable; files
   +0444); pkg = the .pkg +0444 and its folder +0555 (the `/app0/kraken` nullfs: ng falls back to
   LZ4 mode when it cannot open the .pkg); folder = the game folder recursively (dirs +0555, files
-  +0444). chmod failures (exFAT USB, read-only) are counted: one log line per title with the title
+  +0444); a folder or installed title's backport the same way (a pkg's is copied into the cache). In both, `eboot.bin`, `*.prx` and `*.sprx` (any
+  letter case, any depth) get +0555: they are served live and the loader refuses a module without execute bits. A
+  backport inside the game folder is not walked twice, one on an image mount not at all. chmod failures (exFAT USB, read-only) are counted: one log line per title with the title
   id, modes fixed, failures and the first failed path and error (none when nothing changed).
 - Module name case (`repair_module_case`, SMP `repair_module_case_for_source`; once per run per folder, from
   `cache::check` before the build): in a folder game (not an image) and a backport on a writable UFS/BFS under `/data`

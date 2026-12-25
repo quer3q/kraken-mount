@@ -2,8 +2,9 @@
 //! Installed (the console's own install): fakelib/ only (backport libs, emulators, ampr files); never registered or mounted by us.
 //! FPKG: the cache is /app0: sce_sys, eboot.bin, every PRX and ELF, fakelib/, kraken/ (launch.rs mounts the pkg's folder there),
 //! the two AMPR indexes; `.done` (JSON stamp, mtime = build start) last.
-//! fakelib/ = the game's or backport's libs, then /data/krakenmount/ampr/* on top (inject_ampr; always for a pkg); between them
-//! the bundled DLC/PlayGo emulators when needed and not shipped (add_emulators). overlay_off: fakelib/ stays empty.
+//! fakelib/ = the game's libs and the backport's over them (bp_lib, merges_game_lib), then /data/krakenmount/ampr/* on top
+//! (inject_ampr; always for a pkg); between them the bundled DLC/PlayGo emulators when needed and not shipped (add_emulators).
+//! overlay_off: fakelib/ stays empty.
 //! A change of the ampr files, inject_ampr, overlay_off or emulator inputs only recomposes fakelib/ (refresh_fakelib).
 //! /app0 is writable: game-written files survive rebuilds (`.built` lists what a build made); purge() deletes them too.
 //! /data/krakenmount/ampr is never copied here: launch.rs mounts it as its own layer.
@@ -387,16 +388,23 @@ impl Access {
         }
     }
 
-    /// `path` itself (lstat), then everything under it when it is a dir.
-    fn tree(&mut self, path: &Path, dirs: u32, files: u32) {
+    /// `path` itself (lstat), then everything under it when it is a dir. Modules also get `modules`.
+    fn tree(&mut self, path: &Path, dirs: u32, files: u32, modules: u32) {
         let Ok(m) = fs::symlink_metadata(path) else { return };
-        self.entry(path, &m, dirs, files);
+        let bits = |p: &Path| if is_module(p) { files | modules } else { files };
+        self.entry(path, &m, dirs, bits(path));
         if m.is_dir() {
             for (p, m) in walk(path) {
-                self.entry(&p, &m, dirs, files);
+                self.entry(&p, &m, dirs, bits(&p));
             }
         }
     }
+}
+
+/// A file the loader opens as a module (eboot.bin, *.prx, *.sprx): refused without execute bits.
+fn is_module(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("eboot.bin"))
+        || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("prx") || e.eq_ignore_ascii_case("sprx"))
 }
 
 /// Little-endian `n` bytes of `b` at `at`; None past its end.
@@ -583,10 +591,11 @@ fn repair_modules(src: &Source) {
 
 /// Opens up `src`'s files for the game and system services (another uid): adds bits only, never follows symlinks.
 /// Cache dirs 0777 (/app0 is writable), files +0444; a pkg's .pkg +0444 and folder +0555 (the /app0/kraken nullfs);
-/// folder game dirs +0555, files +0444. ponytail: one lstat walk per run; files added later wait for the next run.
+/// a folder game's and a folder or installed title's backport's dirs +0555, files +0444, modules +0555.
+/// ponytail: one lstat walk per run; files added later wait for the next run.
 pub fn fix_access(src: &Source) {
     let mut a = Access::default();
-    a.tree(&dir(&src.title_id), 0o777, 0o444);
+    a.tree(&dir(&src.title_id), 0o777, 0o444, 0);
     match src.kind {
         Kind::Pkg | Kind::Ps4Pkg => {
             if let Ok(m) = fs::symlink_metadata(&src.path) {
@@ -600,9 +609,17 @@ pub fn fix_access(src: &Source) {
         }
         // A read-only image mount: chmod would only fail (EROFS) on every file.
         Kind::Folder(_) if src.image.is_some() => {}
-        Kind::Folder(_) => a.tree(&src.path, 0o555, 0o444),
+        Kind::Folder(_) => a.tree(&src.path, 0o555, 0o444, 0o555),
         // The system's install: never chmod'ed from here.
         Kind::Installed => {}
+    }
+    // Served live for a folder or installed title (a pkg's is copied into the cache).
+    // Not walked twice, nor on a read-only image.
+    let walked = matches!(src.kind, Kind::Folder(_)) && src.image.is_none();
+    if let Some(b) = src.backport.as_ref().filter(|_| !matches!(src.kind, Kind::Pkg | Kind::Ps4Pkg)) {
+        if !(walked && b.starts_with(&src.path) || b.starts_with(crate::image::MOUNT_BASE)) {
+            a.tree(b, 0o555, 0o444, 0o555);
+        }
     }
     if a.fixed + a.failed == 0 {
         return;
@@ -626,6 +643,18 @@ fn lib_dir(src: &Source) -> Option<PathBuf> {
         Kind::Pkg | Kind::Installed | Kind::Ps4Pkg => None,
         Kind::Folder(_) => ["fakelib2", "fakelib"].iter().map(|d| src.path.join(d)).find(|p| p.is_dir()),
     })
+}
+
+/// Whether the game's own fakelib/ (never fakelib2/) lies under the backport's fakelib/. A pkg is not opened
+/// to find out: it may have none.
+fn merges_game_lib(src: &Source, s: &Settings) -> bool {
+    !overlay_off(src, s)
+        && bp_lib(src).is_some_and(|p| p.ends_with("fakelib"))
+        && match src.kind {
+            Kind::Pkg => true,
+            Kind::Folder(_) => src.path.join("fakelib").is_dir(),
+            Kind::Installed | Kind::Ps4Pkg => false,
+        }
 }
 
 /// The cache layout version in the stamp. 2: container-only sce_sys files extracted and unmappable files extracted
@@ -692,7 +721,7 @@ pub fn stamp_backport(tid: &str) -> Option<String> {
 }
 
 /// Existing paths whose mtime must be older than `.done`. The ampr dir is not one: launch mounts it.
-pub fn inputs(src: &Source, _s: &Settings) -> Vec<PathBuf> {
+pub fn inputs(src: &Source, s: &Settings) -> Vec<PathBuf> {
     let mut v = Vec::new();
     match src.kind {
         Kind::Ps4Pkg => v.push(src.path.clone()),
@@ -723,7 +752,8 @@ pub fn inputs(src: &Source, _s: &Settings) -> Vec<PathBuf> {
                 v.push(crate::scan::ci_path(&src.path, "sce_sys/param.sfo"));
             }
             v.retain(|p| p.exists());
-            if let Some(lib) = lib_dir(src) {
+            let merged = merges_game_lib(src, s).then(|| src.path.join("fakelib"));
+            for lib in lib_dir(src).into_iter().chain(merged) {
                 v.extend(walk(&lib).into_iter().map(|e| e.0));
                 v.push(lib);
             }
@@ -1040,12 +1070,15 @@ fn overlay_off(src: &Source, s: &Settings) -> bool {
     !matches!(src.kind, Kind::Pkg) && (crate::scan::ps4(&src.title_id) || s.overlay_off.iter().any(|t| *t == src.title_id))
 }
 
-/// The AMPR_STATE contents for `src` now. "overlay_off" only when set, so a cache written before
-/// the setting existed stays fresh.
+/// The AMPR_STATE contents for `src` now. "overlay_off" and "base" (the game's fakelib/ is merged) only
+/// when set, so other caches written without them stay fresh.
 fn fakelib_state(src: &Source, s: &Settings) -> serde_json::Value {
     let mut state = serde_json::json!({"ampr": ampr_state(src, s), "emus": emu_state(src, s)});
     if overlay_off(src, s) {
         state["overlay_off"] = true.into();
+    }
+    if merges_game_lib(src, s) {
+        state["base"] = true.into();
     }
     state
 }
@@ -1252,11 +1285,11 @@ pub fn check(src: &Source, s: &Settings) -> Fresh {
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     // An older `.ampr` (no "emus") differs too: every cache refreshes once, dropping a libSceSaveData.native.sprx older builds copied.
-    // Only "ampr", "emus" and "overlay_off" count: the "playgo" memo never triggers a refresh.
+    // Only "ampr", "emus", "overlay_off" and "base" count: the "playgo" memo never triggers a refresh.
     let new = fakelib_state(src, s);
     // No bundle: "emus" is not compared, so a fresh fakelib keeps the emulators it has.
-    if ["ampr", "emus", "overlay_off"].iter().any(|&k| (k != "emus" || emu_versions().is_some()) && had.get(k) != new.get(k)) {
-        return Fresh::Fakelib(format!("{AMPR_DIR}, inject_ampr, ampr_installed, the bundled emulators, playgo_off, overlay_off or ampr_off changed"));
+    if ["ampr", "emus", "overlay_off", "base"].iter().any(|&k| (k != "emus" || emu_versions().is_some()) && had.get(k) != new.get(k)) {
+        return Fresh::Fakelib(format!("{AMPR_DIR}, inject_ampr, ampr_installed, the bundled emulators, playgo_off, overlay_off, ampr_off or the backport fakelib merge changed"));
     }
     Fresh::Fresh
 }
@@ -1341,8 +1374,9 @@ fn add_emus(tid: &str, fakelib: &Path, dlc: bool, pgo_off: bool, mut playgo: imp
     Ok(())
 }
 
-/// fakelib/ from scratch: the backport's lib dir, else the game's (no libSceSaveData.native.sprx, never libkernel.sprx);
-/// then the emulators the game needs (add_emus); then the ampr files unless the game's own ng is newer. All 0777. Writes AMPR_STATE.
+/// fakelib/ from scratch: the backport's lib dir, and under its fakelib/ (or without one) the game's (no
+/// libSceSaveData.native.sprx, never libkernel.sprx); then the emulators the game needs
+/// (add_emus); then the ampr files unless the game's own ng is newer. All 0777. Writes AMPR_STATE.
 fn compose_fakelib(src: &Source, s: &Settings, pkg: Option<(&Io, &Pkg)>) -> Result<()> {
     let dir = dir(&src.title_id);
     let fakelib = dir.join("fakelib");
@@ -1362,11 +1396,18 @@ fn compose_fakelib(src: &Source, s: &Settings, pkg: Option<(&Io, &Pkg)>) -> Resu
         }
         return fs::write(dir.join(AMPR_STATE), state.to_string());
     }
-    if let Some(bp) = bp_lib(src) {
-        copy_flat(&bp, &fakelib, keep_fakelib)?;
+    let bp = bp_lib(src);
+    if let Some(bp) = &bp {
+        copy_flat(bp, &fakelib, keep_fakelib)?;
+    }
+    let merged = merges_game_lib(src, s);
+    // Merged, the game's files go in after the backport's and skip a name it has, in any letter case.
+    let absent = |name: &str| !merged || find_ci(&fakelib, name).is_none();
+    if bp.is_some() && !merged {
+        // fakelib2/ is exclusive; an installed game's own libs are already in /app0.
     } else if let Some((io, p)) = pkg {
         // SMP order inside the game: fakelib2/ (used as-is) wins over fakelib/.
-        let game_lib = if p.files().any(|e| e.path.to_ascii_lowercase().starts_with(LIB_DIRS[0])) {
+        let game_lib = if !merged && p.files().any(|e| e.path.to_ascii_lowercase().starts_with(LIB_DIRS[0])) {
             LIB_DIRS[0]
         } else {
             LIB_DIRS[1]
@@ -1376,13 +1417,13 @@ fn compose_fakelib(src: &Source, s: &Settings, pkg: Option<(&Io, &Pkg)>) -> Resu
             let lower = e.path.to_ascii_lowercase();
             let Some(name) = lower.strip_prefix(game_lib) else { continue };
             let name = &e.path[e.path.len() - name.len()..];
-            if !name.contains('/') && (if game_lib == LIB_DIRS[0] { keep_fakelib(name) } else { keep_game_lib(name) }) {
+            if !name.contains('/') && (if game_lib == LIB_DIRS[0] { keep_fakelib(name) } else { keep_game_lib(name) }) && absent(name) {
                 extract(p, io, &e, &fakelib.join(name), &mut buf)?;
             }
         }
-    } else if let Some(lib) = lib_dir(src) {
+    } else if let Some(lib) = if merged { Some(src.path.join("fakelib")) } else { lib_dir(src) } {
         let keep = if lib.ends_with("fakelib2") { keep_fakelib } else { keep_game_lib };
-        copy_flat(&lib, &fakelib, keep)?;
+        copy_flat(&lib, &fakelib, |n| keep(n) && absent(n))?;
     }
     if drops_game_ng(src, s) {
         if let Some(p) = find_ci(&fakelib, AMPR_LIB) {

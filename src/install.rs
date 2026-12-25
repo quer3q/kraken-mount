@@ -363,6 +363,7 @@ fn hint(code: u32) -> Option<&'static str> {
         0x80A3_000C => "close the game before installing",
         0x80A3_0002 => "not enough free space",
         0x80A3_0008 | 0x80A3_0009 => "the package is broken or the wrong type",
+        0x80B2_1121 => "the PS5 needs a network connection to install this package: connect the console to a network and try again",
         // CE-107872-5: Sony counts less free space than statvfs shows.
         0x80B2_1104 => "not enough free space on the install drive: the PS5 asks for the package's size, a fifth of it again and 2 GB more, and counts less free space than the file system shows",
         _ => return None,
