@@ -83,7 +83,7 @@ pub fn fan_value(v: &str) -> Result<u8, String> {
     }
 }
 /// The LANGS table in ui.html.
-pub const UI_LANGS: &[&str] = &["en", "ru", "zh", "de", "es", "fr", "ja", "pt", "it", "ko", "ar"];
+pub const UI_LANGS: &[&str] = &["en", "ru", "zh", "de", "es", "fr", "ja", "pt", "it", "ko", "ar", "pl"];
 
 impl Settings {
     /// `inject_ampr` for one plain folder title: off when it is in `ampr_off`. zstd and LZ4 folders
