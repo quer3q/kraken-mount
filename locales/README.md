@@ -2,7 +2,7 @@
 
 Each language has two files here:
 
-- `ui/<language>.json`: the web page (11 languages).
+- `ui/<language>.json`: the web page (12 languages).
 - `toasts/<language>.json`: the console's notifications (27 languages).
 
 `en.json` is the original in both folders. The other files use its keys.

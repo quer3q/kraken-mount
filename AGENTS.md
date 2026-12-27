@@ -60,7 +60,7 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
 | `src/shutdown.rs` | console shutdown and rest-mode watch, release_all (title stacks, then images, then the PS4 fake-install mounts; also the UI's Stop) |
 | `src/fan.rs` | Fan tab: the `/dev/icc_fan` target temperature, SoC/CPU/M.2 temperatures (`fan_*` settings, `GET /api/fan`) |
 | `src/update.rs` | self-update: latest Kraken Mount release checked at start, `/api/self_update` sends it to elfldr |
-| `src/i18n.rs` | toast texts in the console language (27 languages; the UI has 11) |
+| `src/i18n.rs` | toast texts in the console language (27 languages; the UI has 12) |
 | `crates/kraken-mount-pkg` | FPKG reader and its Kraken decoder (`decoder` module); the PS4 install-file builders (`ps4fake`, port of ps4mount build.c) |
 | `ps5/` | Docker build, linker, C shims (`compat.c` holds PS5 libc adapters, `appdb.c` writes app.db through the SQLite amalgamation the Dockerfile fetches) |
 | `ps5/installer.c` | `sceAppInstUtilInstallByPackage` with the creds swap (port of dump-forge `forge_pkg_install`), status, cancel, one AppInstUtil lock |

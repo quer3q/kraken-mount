@@ -240,7 +240,7 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `ui_theme` | "dark" | web UI theme: `dark` or `light` |
 | `ui_scheme` | "abyss" | web UI color scheme: `abyss`, `ember`, `moss`, `cobalt`, `dusk`, `rose`, `sand`, `volt` or `mono` (the last six ported from ps5-dump-forge); Settings shows each as a dot of its accent |
 | `ui_sidebar_collapsed` | false | the web UI sidebar shows icons only |
-| `ui_lang` | "" | web UI language: `""` = the browser's, or `en`, `ru`, `zh`, `de`, `es`, `fr`, `ja`, `pt`, `it`, `ko`, `ar` |
+| `ui_lang` | "" | web UI language: `""` = the browser's, or `en`, `ru`, `zh`, `de`, `es`, `fr`, `ja`, `pt`, `it`, `ko`, `ar`, `pl` |
 | `fan_on` | false | Kraken Mount sets the fan target temperature (`/dev/icc_fan` byte 5; the console's controller stays on). Off: no fan thread |
 | `fan_target` | 75 (Quiet) | fan target in °C: 50..80 (lower = cooler, louder), or 91 = the console's default |
 | `fan_scope` | "games" | `games`: only while a game runs (a title in `running`); `always`: also in the menu |
